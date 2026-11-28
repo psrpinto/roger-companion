@@ -4,7 +4,7 @@
 
 Install [mise](https://mise.jdx.dev), then run `mise install`.
 
-Run the app with `mise run start`.
+Run the app with `mise run start`, and the tests with `mise run test`.
 
 ## Building
 
@@ -28,6 +28,16 @@ fnox get MACOS_CERT_P12_BASE64 | base64 --decode > roger-signing.p12
 security import roger-signing.p12 -P "$(fnox get MACOS_CERT_PASSWORD)" -T /usr/bin/codesign
 rm roger-signing.p12
 ```
+
+### Testing updates
+
+Builds made with `mise run start` never check for updates. To test updating from an older release build:
+
+1. Package the newer version, e.g. `APP_VERSION=0.0.9 mise run package:macos`.
+2. Run `mise run serve:updates 0.0.9`. It signs the packages in `dist/` with a test key (kept in `dist/updates-test/`) and serves them on 127.0.0.1:8080.
+3. In another terminal, build and run an older release build with the commands it prints. About 10 seconds after launch, it logs `update 0.0.9 staged at …`.
+
+Automatic checks run at most once a day. To check again sooner, remove `update.lastCheck` from the app's preferences (on macOS, `~/Library/Preferences/fyne/io.github.psrpinto.roger-companion/preferences.json`).
 
 ## Releasing
 

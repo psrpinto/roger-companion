@@ -4,7 +4,9 @@
 set -euo pipefail
 
 # FyneApp.toml is generated, not committed because `fyne package` increments Build in
-# it after every run, which generates noise.
+# it after every run, which generates noise. Release builds read [Release] as
+# a.Metadata().Custom; fyne-cross loses all but one -X in -ldflags, so build
+# info goes here instead.
 cat > FyneApp.toml <<TOML
 [Details]
 Icon = "Icon.png"
@@ -12,6 +14,9 @@ Name = "$APP_NAME"
 ID = "$APP_ID"
 Version = "$APP_VERSION"
 Build = 1
+
+[Release]
+Repo = "$APP_REPO"
 
 [Migrations]
 fyneDo = true

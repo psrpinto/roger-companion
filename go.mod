@@ -2,7 +2,14 @@ module github.com/psrpinto/roger-companion
 
 go 1.27.4
 
-require fyne.io/fyne/v2 v2.8.3
+require (
+	fyne.io/fyne/v2 v2.8.3
+	github.com/fynelabs/selfupdate v0.2.1
+	github.com/jedisct1/go-minisign v0.0.0-20260527172527-a09352b57a22
+	github.com/ulikunitz/xz v0.5.17
+	golang.org/x/crypto v0.52.0
+	golang.org/x/mod v0.43.0
+)
 
 require (
 	fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4 // indirect
@@ -35,8 +42,8 @@ require (
 	github.com/stretchr/testify v1.11.1 // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
 	golang.org/x/image v0.24.0 // indirect
-	golang.org/x/net v0.35.0 // indirect
-	golang.org/x/sys v0.30.0 // indirect
-	golang.org/x/text v0.22.0 // indirect
+	golang.org/x/net v0.54.0 // indirect
+	golang.org/x/sys v0.45.0 // indirect
+	golang.org/x/text v0.37.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
 )

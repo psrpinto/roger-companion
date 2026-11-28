@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#MISE description="Serve the packages in dist/ as a release signed with a test key, to test updates locally"
+#USAGE arg "<version>" help="Version of the packages in dist/, as X.Y.Z"
+set -euo pipefail
+
+v="${usage_version#v}"
+addr=127.0.0.1:8080
+keys=dist/updates-test
+
+if [[ ! -f "$keys/test.key" ]]; then
+  mkdir -p "$keys"
+  minisign -G -W -p "$keys/test.pub" -s "$keys/test.key"
+fi
+mise run release:manifest --url "http://$addr" --key "$keys/test.key" --allow-missing "$v" dist
+
+cat <<MSG
+
+Build an older release build that trusts the test key, and run it:
+  mise run fyneapp
+  GOFLAGS=-ldflags=-X=main.testPublicKey=$(tail -n 1 "$keys/test.pub") fyne build -release -o $keys/app
+  UPDATE_URL=http://$addr/release.json $keys/app
+
+MSG
+# Loopback only: a LAN address would make macOS ask for Local Network access.
+miniserve --interfaces 127.0.0.1 --port "${addr#*:}" dist

@@ -2,13 +2,16 @@
 #MISE description="Write the signed update manifest (release.json) for a release's packages"
 #USAGE arg "<version>" help="Release version, as X.Y.Z"
 #USAGE arg "[dir]" default="dist" help="Directory holding the packages"
+#USAGE flag "--url <url>" help="Base URL of the packages (default: the release's GitHub download URL)"
+#USAGE flag "--key <file>" help="Sign with this secret key file instead of UPDATE_SIGNING_KEY; its public key must be next to it, with .pub instead of .key"
+#USAGE flag "--allow-missing" help="Leave out platforms that weren't packaged"
 set -euo pipefail
 
 # Installed copies read release.json to find updates. It lists, per platform,
 # the package that platform updates from, and is signed with minisign.
 v="${usage_version#v}"
 dir="$usage_dir"
-download="https://github.com/$APP_REPO/releases/download/v$v"
+download="${usage_url:-https://github.com/$APP_REPO/releases/download/v$v}"
 
 assets='{}'
 for platform in darwin-amd64 darwin-arm64 windows-amd64 windows-arm64 linux-amd64 linux-arm64; do
@@ -19,6 +22,9 @@ for platform in darwin-amd64 darwin-arm64 windows-amd64 windows-arm64 linux-amd6
     linux-*) file="$APP_NAME-$v-$platform.tar.xz" ;;
   esac
   if [[ ! -f "$dir/$file" ]]; then
+    if [[ "${usage_allow_missing:-}" == true ]]; then
+      continue
+    fi
     echo "error: $dir/$file not found" >&2
     exit 1
   fi
@@ -37,11 +43,17 @@ jq -n \
   --argjson assets "$assets" \
   '{version: $version, pub_date: $pub_date, notes_url: $notes_url, assets: $assets}' > "$dir/release.json"
 
-minisign -S -s <(fnox get UPDATE_SIGNING_KEY) -m "$dir/release.json"
+if [[ -n "${usage_key:-}" ]]; then
+  minisign -S -s "$usage_key" -m "$dir/release.json"
+  pub="${usage_key%.key}.pub"
+else
+  minisign -S -s <(fnox get UPDATE_SIGNING_KEY) -m "$dir/release.json"
+  pub=minisign.pub
+fi
 
-# Installed copies only trust minisign.pub, so refuse any other key.
-if ! minisign -V -q -p minisign.pub -m "$dir/release.json"; then
+# Refuse a key installed copies wouldn't trust.
+if ! minisign -V -q -p "$pub" -m "$dir/release.json"; then
   rm "$dir/release.json" "$dir/release.json.minisig"
-  echo "error: UPDATE_SIGNING_KEY doesn't match minisign.pub" >&2
+  echo "error: the signing key doesn't match $pub" >&2
   exit 1
 fi
