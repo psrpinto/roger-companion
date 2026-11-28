@@ -44,7 +44,7 @@ To test other cases:
 As you make user-facing changes, note them under `## [Unreleased]` in `CHANGELOG.md`. The app shows these notes too, so stick to Markdown it renders: headings, lists, bold, code and links, but no tables or images. To release, e.g. 0.1.0:
 
 1. `mise run release:changelog 0.1.0` turns the Unreleased notes into the 0.1.0 section and offers to commit them.
-2. From an up-to-date, clean `main`, `mise run release 0.1.0` tags and pushes `v0.1.0`, then follows the Release workflow.
+2. From an up-to-date, clean `main`, `mise run release 0.1.0` runs the tests, shows the release notes and asks before it tags and pushes `v0.1.0`, then follows the Release workflow.
 
 The workflow packages every platform and publishes a GitHub Release with the changelog section as its notes. To build the same packages locally, run `APP_VERSION=0.1.0 mise run package`.
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #MISE description="Tag the current main commit as v<version> and push the tag to publish a release"
 #USAGE arg "<version>" help="Version to release, as X.Y.Z"
+#MISE raw=true
 set -euo pipefail
 
 # Pushing the tag starts .github/workflows/release.yml, which builds every
@@ -27,6 +28,17 @@ fi
 # The release workflow runs the tests too, but failing here keeps the tag from
 # being pushed at all.
 mise run test
+
+echo
+echo "$APP_NAME $v from $(git --no-pager log --oneline -1)"
+echo
+mise run --quiet release:changelog:notes "$v"
+echo
+read -r -p "Tag and push v$v? [y/N] " answer || answer=
+if ! [[ "$answer" =~ ^[Yy]$ ]]; then
+  echo "Not released."
+  exit 1
+fi
 git tag --annotate "v$v" --message "$APP_NAME $v"
 pushed_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 git push origin "v$v"
