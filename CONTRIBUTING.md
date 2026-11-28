@@ -19,47 +19,48 @@ Packages are written to `dist/<version>/`, e.g. `dist/0.1.0/`.
 
 ### macOS signing
 
-`package:macos` signs Roger.app with the self-signed "Roger Code Signing" certificate (`MACOS_CERT_P12_BASE64`, with `MACOS_CERT_PASSWORD`) and fails if it isn't in a keychain. The Release workflow imports it. The certificate isn't from Apple, so it doesn't remove the first-launch "Open Anyway" step. It gives Roger a stable identity, so macOS keeps the permissions users granted across updates. Never replace it casually: a new certificate is a new identity, and every user would have to grant permissions again.
+`package:macos` signs the app with the self-signed "Roger Code Signing" certificate, stored in `fnox.toml`. To package on your machine:
 
-To package on your machine, import it into your login keychain with `mise run release:import-cert`. The first time `codesign` uses it, macOS may ask for your login password: click **Always Allow**.
+1. Run `mise run release:import-cert` to import the certificate into your login keychain.
+2. The first time you package, macOS asks for your login password. Click **Always Allow**.
+
+Never replace the certificate: macOS would treat the app as a different one, and users would have to grant its permissions again.
 
 ### Testing updates
 
-Builds made with `mise run start` never check for updates. To test updating from an older release build:
+1. `APP_VERSION=0.0.9 mise run package:macos` (or another platform).
+2. `mise run release:serve 0.0.9`
+3. In another terminal, `mise run release:run-old`. On macOS it replaces `/Applications/Roger.app`.
+4. Settings shows that 0.0.9 is ready to install. Click **Restart now**.
 
-1. Package the newer version, e.g. `APP_VERSION=0.0.9 mise run package:macos`.
-2. Run `mise run release:serve 0.0.9`. It signs the packages in `dist/0.0.9/` with a test key (kept in `dist/updates-test/`), and serves them on 127.0.0.1:8080.
-3. In another terminal, run `mise run release:run-old`. It builds 0.0.1 (or the version you pass) as a release build that trusts the test key, and runs it against the local server. On macOS the update replaces the whole app, so it packages the older version and installs it in `/Applications`, replacing any copy there. Packaging needs the certificate (see [macOS signing](#macos-signing)).
-4. About 10 seconds after launch, Settings opens and shows that 0.0.9 is ready to install. Click **Restart now**, or quit, to install it. About then shows 0.0.9.
+To test other cases:
 
-An app relaunched by **Restart now** or **Move now** inherits `UPDATE_URL`, so it keeps checking the local server. To test a tampered update, change a byte of the served package after step 2: the app reports that the update failed verification. To test **Move now** on macOS, use `mise run release:run-old --outside-applications`, which removes `/Applications/Roger.app` and runs the older app from `dist/updates-test/`.
-
-Automatic checks run at most once a day. To check again sooner, use **Check now** in Settings, or remove `update.lastCheck` from the app's preferences (on macOS, `~/Library/Preferences/fyne/io.github.psrpinto.roger-companion/preferences.json`).
+- **Tampered update:** change a byte of a served package.
+- **Move now:** pass `--outside-applications` to `release:run-old`.
+- **Check again** before the daily check: click **Check now**.
 
 ## Releasing
 
-Note user-facing changes under `## [Unreleased]` in `CHANGELOG.md` as you make them.
+As you make user-facing changes, note them under `## [Unreleased]` in `CHANGELOG.md`. To release, e.g. 0.1.0:
 
-To release:
+1. `mise run release:changelog 0.1.0` turns the Unreleased notes into the 0.1.0 section and offers to commit them.
+2. From an up-to-date, clean `main`, `mise run release 0.1.0` tags and pushes `v0.1.0`, then follows the Release workflow.
 
-1. Run `mise run release:changelog 0.1.0`. It moves the Unreleased notes into a `## [0.1.0] - <today>` section, prints them, and asks whether to commit `CHANGELOG.md`.
-2. From an up-to-date, clean `main`, run `mise run release 0.1.0`. It refuses to run without changelog notes for that version, then tags the commit as `v0.1.0`, pushes the tag and follows the workflow run.
-
-The Release workflow runs the same `package` tasks as above, with `APP_VERSION` set from the tag, and publishes a GitHub Release with the packages, a `SHA256SUMS` file, and the version's changelog section as release notes. To reproduce a release build locally, run `APP_VERSION=0.1.0 mise run package`.
+The workflow packages every platform and publishes a GitHub Release with the changelog section as its notes. To build the same packages locally, run `APP_VERSION=0.1.0 mise run package`.
 
 ### Update signing key
 
-Releases are signed with the [minisign](https://jedisct1.github.io/minisign/) key `UPDATE_SIGNING_KEY`, whose public key is `minisign.pub`. If the secret key is lost, installed copies can no longer update.
+Releases are signed with the [minisign](https://jedisct1.github.io/minisign/) key `UPDATE_SIGNING_KEY`, whose public key is `minisign.pub`. If it's lost, installed copies can't update anymore.
 
 To rotate it:
 
-1. Generate a key and store it, then delete the secret key file:
+1. Generate the new key, store it, and delete the file:
    ```sh
    minisign -G -W -p minisign.next.pub -s new.key
    fnox set UPDATE_SIGNING_KEY_NEXT --from-file new.key
    rm new.key
    ```
-2. Release, so installed copies trust the new key too. Copies that skip this release can't verify releases signed with the new key, so wait until most users have it.
+2. Release, and wait until most users have that version: older copies won't trust the new key.
 3. Switch to the new key:
    ```sh
    fnox get UPDATE_SIGNING_KEY_NEXT | fnox set UPDATE_SIGNING_KEY
@@ -69,8 +70,16 @@ To rotate it:
 
 ## Secrets
 
-Secrets are encrypted with [age](https://age-encryption.org) in `fnox.toml` and read with [fnox](https://fnox.jdx.dev) (e.g. `fnox get MACOS_CERT_PASSWORD`). Anyone whose public key is in `recipients` can decrypt them with their private key at `.mise/age.txt` (gitignored). CI has its own key, in the `FNOX_AGE_KEY` repository secret.
+Secrets are encrypted with [age](https://age-encryption.org) in `fnox.toml`, and read with [fnox](https://fnox.jdx.dev), e.g. `fnox get MACOS_CERT_PASSWORD`. You decrypt them with your age key at `.mise/age.txt`; CI uses its own, in the `FNOX_AGE_KEY` repository secret. Keep a backup of your key: if every maintainer's key is lost, so are the secrets.
 
-To give someone access, have them run `age-keygen -o .mise/age.txt`, add the public key it prints to `recipients`, and run `fnox reencrypt -p age`. To replace the CI key, do the same with a new key, remove the old one from `recipients`, and store the new private key with `gh secret set FNOX_AGE_KEY < key.txt`.
+To give someone access:
 
-Keep a backup of your own age key. If every maintainer key is lost, the secrets are gone.
+1. They run `age-keygen -o .mise/age.txt`.
+2. Add the public key it prints to `recipients` in `fnox.toml`.
+3. Run `fnox reencrypt -p age`.
+
+To replace the CI key:
+
+1. Generate a new key with `age-keygen -o key.txt`.
+2. In `recipients`, replace the old CI public key with the new one, then run `fnox reencrypt -p age`.
+3. Run `gh secret set FNOX_AGE_KEY < key.txt`, then delete `key.txt`.
