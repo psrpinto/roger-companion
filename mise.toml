@@ -1,0 +1,7 @@
+[tools]
+go = "1.27.4"
+
+[tasks.install]
+description = "Install the pinned tools"
+alias = "i"
+run = "mise install"
