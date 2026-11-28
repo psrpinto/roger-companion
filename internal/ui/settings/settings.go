@@ -3,9 +3,11 @@
 package settings
 
 import (
+	"image/color"
 	"net/url"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/layout"
@@ -15,11 +17,40 @@ import (
 
 // NewView returns the Settings view. back leaves it.
 func NewView(a fyne.App, updates *Updates, back func()) fyne.CanvasObject {
-	sections := container.NewVBox(
-		widget.NewCard(lang.L("Updates"), "", updates.View()),
-		widget.NewCard(lang.L("About"), "", aboutView(a)),
+	sections := []section{
+		{lang.L("Updates"), theme.DownloadIcon(), updates.View()},
+		{lang.L("About"), theme.InfoIcon(), aboutView(a)},
+	}
+	content := container.NewStack()
+	nav := widget.NewList(
+		func() int { return len(sections) },
+		func() fyne.CanvasObject {
+			return container.NewHBox(widget.NewIcon(nil), widget.NewLabel(""))
+		},
+		func(i widget.ListItemID, row fyne.CanvasObject) {
+			objects := row.(*fyne.Container).Objects
+			objects[0].(*widget.Icon).SetResource(sections[i].icon)
+			objects[1].(*widget.Label).SetText(sections[i].name)
+		},
 	)
-	return container.NewBorder(viewHeader(lang.L("Settings"), back), nil, nil, nil, container.NewVScroll(sections))
+	nav.HideSeparators = true
+	nav.OnSelected = func(i widget.ListItemID) {
+		content.Objects = []fyne.CanvasObject{container.NewVScroll(container.NewPadded(sections[i].view))}
+		content.Refresh()
+	}
+	nav.Select(0)
+
+	width := canvas.NewRectangle(color.Transparent)
+	width.SetMinSize(fyne.NewSize(180, 0))
+	sidebar := container.NewBorder(nil, nil, nil, widget.NewSeparator(), container.NewStack(width, nav))
+	return container.NewBorder(viewHeader(lang.L("Settings"), back), nil, sidebar, nil, content)
+}
+
+// section is a part of Settings, listed in its sidebar.
+type section struct {
+	name string
+	icon fyne.Resource
+	view fyne.CanvasObject
 }
 
 // viewHeader is the top of a view: a back button and the view's name.

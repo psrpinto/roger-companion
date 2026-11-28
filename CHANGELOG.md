@@ -9,6 +9,7 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ### Changed
 - Roger no longer switches to Settings when it finds an update. A dot on the Settings button shows that one is waiting.
+- Settings has a sidebar, with a section for Updates and one for About.
 
 ### Fixed
 - An update that Roger can't install by itself (because it isn't in Applications, or can't write where it's installed) is shown again after you reopen Roger, instead of only after the next daily check.
