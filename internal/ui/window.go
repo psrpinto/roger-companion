@@ -11,21 +11,27 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/changelog"
 )
 
-// Window is the main window. It shows either the home view or Settings.
+// Window is the main window. It shows the home view, Settings or the
+// release notes.
 type Window struct {
 	fyne.Window
+	app            fyne.App
+	updates        *Updates
+	releases       []changelog.Release
 	body           *fyne.Container
 	home, settings fyne.CanvasObject
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
 }
 
-// NewWindow creates the main window.
-func NewWindow(a fyne.App, updates *Updates) *Window {
+// NewWindow creates the main window. changes is the app's CHANGELOG.md.
+func NewWindow(a fyne.App, updates *Updates, changes string) *Window {
 	name := a.Metadata().Name
-	w := &Window{Window: a.NewWindow(name)}
+	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
 
 	wordmark := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	wordmark.SizeName = theme.SizeNameHeadingText
@@ -58,6 +64,12 @@ func NewWindow(a fyne.App, updates *Updates) *Window {
 // ShowSettings shows the Settings view.
 func (w *Window) ShowSettings() {
 	w.show(w.settings)
+}
+
+// ShowReleaseNotes shows the release notes. It builds them again each time,
+// so they include an update found since.
+func (w *Window) ShowReleaseNotes() {
+	w.show(notesView(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings))
 }
 
 // ShowHome shows the home view.

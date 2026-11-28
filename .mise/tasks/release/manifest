@@ -43,8 +43,9 @@ jq -n \
   --arg version "$v" \
   --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
   --arg notes_url "https://github.com/$APP_REPO/releases/tag/v$v" \
+  --rawfile changelog CHANGELOG.md \
   --argjson assets "$assets" \
-  '{version: $version, pub_date: $pub_date, notes_url: $notes_url, assets: $assets}' > "$dir/release.json"
+  '{version: $version, pub_date: $pub_date, notes_url: $notes_url, changelog: $changelog, assets: $assets}' > "$dir/release.json"
 
 if [[ -n "${usage_key:-}" ]]; then
   minisign -S -s "$usage_key" -m "$dir/release.json"

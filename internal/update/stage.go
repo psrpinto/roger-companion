@@ -27,6 +27,8 @@ import (
 type Staged struct {
 	Version  string
 	NotesURL string
+	// Changelog is the release's CHANGELOG.md (see Manifest.Changelog).
+	Changelog string
 	// Path is the new executable (Windows, Linux) or app bundle (macOS).
 	Path string
 }
@@ -46,7 +48,7 @@ func Stage(ctx context.Context, client *http.Client, m *Manifest, dir, appName s
 	}
 
 	final := filepath.Join(dir, m.Version)
-	staged := &Staged{Version: m.Version, NotesURL: m.NotesURL, Path: filepath.Join(final, payload)}
+	staged := &Staged{Version: m.Version, NotesURL: m.NotesURL, Changelog: m.Changelog, Path: filepath.Join(final, payload)}
 	if _, err := os.Stat(staged.Path); err == nil {
 		if err := writeManifest(final, m); err != nil {
 			return nil, err
@@ -109,7 +111,7 @@ func findStaged(dir, appName, current string) *Staged {
 		if err != nil {
 			continue
 		}
-		s := &Staged{Version: m.Version, NotesURL: m.NotesURL, Path: filepath.Join(dir, e.Name(), payload)}
+		s := &Staged{Version: m.Version, NotesURL: m.NotesURL, Changelog: m.Changelog, Path: filepath.Join(dir, e.Name(), payload)}
 		if _, err := os.Stat(s.Path); err == nil {
 			return s
 		}

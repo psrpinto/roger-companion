@@ -12,16 +12,20 @@ import (
 )
 
 func settingsView(a fyne.App, updates *Updates, back func()) fyne.CanvasObject {
-	backButton := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), back)
-	backButton.Importance = widget.LowImportance
-	heading := widget.NewLabelWithStyle(lang.L("Settings"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	heading.SizeName = theme.SizeNameSubHeadingText
-
 	sections := container.NewVBox(
 		widget.NewCard(lang.L("Updates"), "", updates.View()),
 		widget.NewCard(lang.L("About"), "", aboutView(a)),
 	)
-	return container.NewBorder(container.NewHBox(backButton, heading), nil, nil, nil, container.NewVScroll(sections))
+	return container.NewBorder(viewHeader(lang.L("Settings"), back), nil, nil, nil, container.NewVScroll(sections))
+}
+
+// viewHeader is the top of a view: a back button and the view's name.
+func viewHeader(name string, back func()) fyne.CanvasObject {
+	backButton := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), back)
+	backButton.Importance = widget.LowImportance
+	heading := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	heading.SizeName = theme.SizeNameSubHeadingText
+	return container.NewHBox(backButton, heading)
 }
 
 // aboutView shows the version, the build, the licence and the source.

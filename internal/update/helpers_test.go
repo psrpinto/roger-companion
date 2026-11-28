@@ -91,8 +91,9 @@ func (r *release) publish(t *testing.T, k *testKey, version, name string, pkg []
 	t.Helper()
 	sum := sha256.Sum256(pkg)
 	m := &Manifest{
-		Version:  version,
-		NotesURL: "https://example.com/v" + version,
+		Version:   version,
+		NotesURL:  "https://example.com/v" + version,
+		Changelog: "## [" + version + "] - 2026-11-28\n\n- Notes.\n",
 		Assets: map[string]Asset{
 			Platform: {URL: r.srv.URL + "/" + name, Size: int64(len(pkg)), SHA256: hex.EncodeToString(sum[:])},
 		},

@@ -14,6 +14,9 @@ import (
 //go:embed translations/*.json
 var translationsFS embed.FS
 
+//go:embed CHANGELOG.md
+var changes string
+
 func main() {
 	a := app.New()
 
@@ -25,8 +28,9 @@ func main() {
 	a.Lifecycle().SetOnStopped(cancel)
 
 	updates := ui.NewUpdates(ctx, a)
-	w := ui.NewWindow(a, updates)
+	w := ui.NewWindow(a, updates, changes)
 	updates.OnAvailable = w.SetUpdateAvailable
+	updates.OnReleaseNotes = w.ShowReleaseNotes
 	updates.Start()
 
 	w.ShowAndRun()

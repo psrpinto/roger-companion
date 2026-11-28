@@ -316,8 +316,12 @@ func TestPendingFindsEarlierUpdate(t *testing.T) {
 	if staged == nil {
 		t.Fatal("nothing staged")
 	}
+	if staged.Changelog == "" {
+		t.Error("staged update has no changelog")
+	}
 
-	// After a relaunch, without checking again.
+	// After a relaunch, without checking again. The update, changelog
+	// included, comes from the saved manifest.
 	r.srv.Close()
 	u = &Updater{Checker: checker(r, "1.0.0", k), Dir: dir, AppName: appName}
 	if s := u.Pending(); s == nil || *s != *staged {

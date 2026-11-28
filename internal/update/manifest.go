@@ -14,10 +14,13 @@ import (
 // Manifest describes a release. It's the release.json written by the
 // release:manifest task.
 type Manifest struct {
-	Version  string           `json:"version"`
-	PubDate  time.Time        `json:"pub_date"`
-	NotesURL string           `json:"notes_url"`
-	Assets   map[string]Asset `json:"assets"`
+	Version  string    `json:"version"`
+	PubDate  time.Time `json:"pub_date"`
+	NotesURL string    `json:"notes_url"`
+	// Changelog is CHANGELOG.md as of this release, so the app can show the
+	// notes of every version newer than the installed one.
+	Changelog string           `json:"changelog,omitempty"`
+	Assets    map[string]Asset `json:"assets"`
 }
 
 // Asset is the package a platform updates from.

@@ -39,6 +39,8 @@ type Updates struct {
 	// OnAvailable is called with true when a check finds a new version, and
 	// with false once there's no new version to show.
 	OnAvailable func(bool)
+	// OnReleaseNotes is called to show the release notes.
+	OnReleaseNotes func()
 
 	app     fyne.App
 	ctx     context.Context
@@ -50,8 +52,10 @@ type Updates struct {
 	mu    sync.Mutex
 	ready *update.Staged
 
-	// found is the new version shown, or "" if there's none.
-	found string
+	// waiting is the new version shown, or nil if there's none, and
+	// waitingReady whether it can be installed.
+	waiting      *update.Staged
+	waitingReady bool
 
 	lastChecked *widget.Label
 	check       *widget.Button
@@ -151,8 +155,13 @@ func (u *Updates) ApplyPending() {
 func (u *Updates) View() fyne.CanvasObject {
 	meta := u.app.Metadata()
 	version := widget.NewLabel(lang.L("{{.App}} {{.Version}}", map[string]string{"App": meta.Name, "Version": meta.Version}))
+	notes := widget.NewButton(lang.L("Release notes"), func() {
+		if u.OnReleaseNotes != nil {
+			u.OnReleaseNotes()
+		}
+	})
 	if u.updater == nil {
-		return container.NewVBox(version, widget.NewLabel(lang.L("Updates are off in development builds.")))
+		return container.NewVBox(version, widget.NewLabel(lang.L("Updates are off in development builds.")), container.NewHBox(notes))
 	}
 
 	prefs := u.app.Preferences()
@@ -163,7 +172,7 @@ func (u *Updates) View() fyne.CanvasObject {
 	return container.NewVBox(
 		version,
 		u.lastChecked,
-		container.NewBorder(nil, nil, u.check, nil, u.result),
+		container.NewBorder(nil, nil, container.NewHBox(u.check, notes), nil, u.result),
 		auto,
 		u.status,
 	)
@@ -243,13 +252,13 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 	switch {
 	case r.Staged != nil:
 		u.showFound(r.Staged, canInstall)
-		u.setFound(r.Staged.Version)
+		u.setWaiting(r.Staged, canInstall == nil)
 	case errors.Is(r.Err, update.ErrVerification):
 		fyne.LogError("an update failed verification", r.Err)
-		u.setFound("")
+		u.setWaiting(nil, false)
 		u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
 	case r.Err == nil:
-		u.setFound("")
+		u.setWaiting(nil, false)
 		u.setStatus()
 		if manual {
 			u.result.SetText(lang.L("You're up to date."))
@@ -270,7 +279,6 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 func (u *Updates) showFound(s *update.Staged, canInstall error) {
 	meta := u.app.Metadata()
 	data := map[string]string{"App": meta.Name, "Version": s.Version, "Current": meta.Version}
-	notes := widget.NewButton(lang.L("Release notes"), func() { u.openURL(s.NotesURL) })
 	message := wrapped("")
 
 	switch {
@@ -279,13 +287,13 @@ func (u *Updates) showFound(s *update.Staged, canInstall error) {
 		restart := widget.NewButton(lang.L("Restart now"), nil)
 		restart.Importance = widget.HighImportance
 		restart.OnTapped = func() { u.restart(s, restart, message) }
-		u.setStatus(title(lang.L("{{.App}} {{.Version}} is ready to install", data)), message, container.NewHBox(restart, notes))
+		u.setStatus(title(lang.L("{{.App}} {{.Version}} is ready to install", data)), message, container.NewHBox(restart))
 	case errors.Is(canInstall, update.ErrNotInApplications):
 		message.SetText(lang.L("Move {{.App}} to Applications to receive updates.", data))
 		move := widget.NewButton(lang.L("Move now"), nil)
 		move.Importance = widget.HighImportance
 		move.OnTapped = func() { u.move(move, message) }
-		u.setStatus(title(lang.L("{{.App}} {{.Version}} is available", data)), message, container.NewHBox(move, notes))
+		u.setStatus(title(lang.L("{{.App}} {{.Version}} is available", data)), message, container.NewHBox(move))
 	default:
 		if !errors.Is(canInstall, update.ErrNotWritable) {
 			fyne.LogError("can't install updates", canInstall)
@@ -315,7 +323,7 @@ func (u *Updates) restart(s *update.Staged, button *widget.Button, message *widg
 			switch {
 			case errors.Is(applyErr, update.ErrVerification):
 				fyne.LogError("an update failed verification", applyErr)
-				u.setFound("")
+				u.setWaiting(nil, false)
 				u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
 			case applyErr != nil:
 				fyne.LogError("failed to install the update", applyErr)
@@ -361,14 +369,20 @@ func (u *Updates) move(button *widget.Button, message *widget.Label) {
 	}()
 }
 
-// setFound records the new version shown, and calls OnAvailable when
+// setWaiting records the new version shown, and calls OnAvailable when
 // whether there's one changes.
-func (u *Updates) setFound(version string) {
-	changed := (u.found == "") != (version == "")
-	u.found = version
+func (u *Updates) setWaiting(s *update.Staged, ready bool) {
+	changed := (u.waiting == nil) != (s == nil)
+	u.waiting, u.waitingReady = s, ready
 	if changed && u.OnAvailable != nil {
-		u.OnAvailable(version != "")
+		u.OnAvailable(s != nil)
 	}
+}
+
+// Waiting returns the new version shown, or nil if there's none, and
+// whether it can be installed. Call it on the UI goroutine.
+func (u *Updates) Waiting() (s *update.Staged, ready bool) {
+	return u.waiting, u.waitingReady
 }
 
 func (u *Updates) setStatus(objects ...fyne.CanvasObject) {
