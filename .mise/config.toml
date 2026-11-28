@@ -8,6 +8,9 @@ age = "1.3.2"
 minisign = "0.12"
 jq = "1.8.2"
 miniserve = "0.35.0"
+golangci-lint = "2.15.0"
+# cgo compiler for native Windows builds (Fyne needs cgo).
+"github:mstorsjo/llvm-mingw" = { version = "20261117", asset_pattern = "llvm-mingw-*-ucrt-x86_64.zip", os = ["windows"] }
 
 [env]
 APP_NAME = "Roger"
@@ -35,3 +38,14 @@ run = "go run ."
 description = "Run the tests"
 alias = "t"
 run = "go test -race ./..."
+
+[tasks.lint]
+description = "Lint the code"
+alias = "l"
+run = "golangci-lint run"
+
+[tasks.build]
+description = "Build the app for this computer"
+alias = "b"
+depends = ["fyneapp"]
+run = "go build -o dist/ ."

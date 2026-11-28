@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 
 	"github.com/fynelabs/selfupdate"
@@ -76,15 +75,4 @@ func removeOldExecutable(target string) error {
 		return nil
 	}
 	return err
-}
-
-// startExecutable starts the executable at target with this process's
-// arguments.
-func startExecutable(target string) error {
-	cmd := exec.Command(target, os.Args[1:]...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
 }

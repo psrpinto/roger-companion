@@ -77,7 +77,7 @@ func TestCheckExecutableWritable(t *testing.T) {
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(dir, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 	if err := checkExecutableWritable(target); !errors.Is(err, ErrNotWritable) {
 		t.Errorf("read-only dir: got %v, want ErrNotWritable", err)
 	}

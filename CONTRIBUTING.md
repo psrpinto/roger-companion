@@ -2,9 +2,13 @@
 
 ## Setup
 
-Install [mise](https://mise.jdx.dev), then run `mise install`.
+Install [mise](https://mise.jdx.dev), then run `mise install`. Fyne also needs a C compiler and, on Linux, some system libraries that mise can't install:
 
-Run the app with `mise run start`, and the tests with `mise run test`.
+- **macOS:** Xcode Command Line Tools (`xcode-select --install`).
+- **Linux (Debian/Ubuntu):** `sudo apt-get install gcc libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev`.
+- **Windows:** nothing more; `mise install` brings the compiler (llvm-mingw). Set `CC=x86_64-w64-mingw32-clang`.
+
+Run the app with `mise run start`, the tests with `mise run test`, and the linter with `mise run lint`. `mise run build` builds the app for your computer into `dist/`.
 
 ## Building
 

@@ -1,0 +1,15 @@
+version: "2"
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/psrpinto/roger-companion
+
+linters:
+  exclusions:
+    presets:
+      - std-error-handling

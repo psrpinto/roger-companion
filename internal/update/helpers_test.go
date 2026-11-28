@@ -77,7 +77,7 @@ func newRelease(t *testing.T) *release {
 			http.NotFound(w, req)
 			return
 		}
-		w.Write(b)
+		_, _ = w.Write(b)
 	}))
 	t.Cleanup(r.srv.Close)
 	return r
@@ -136,7 +136,9 @@ func makeTar(t *testing.T, w io.Writer, entries []entry) {
 			t.Fatal(err)
 		}
 		if typ == tar.TypeReg {
-			tw.Write([]byte(e.body))
+			if _, err := tw.Write([]byte(e.body)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if err := tw.Close(); err != nil {
@@ -148,7 +150,9 @@ func tarGz(t *testing.T, entries ...entry) []byte {
 	var b bytes.Buffer
 	gw := gzip.NewWriter(&b)
 	makeTar(t, gw, entries)
-	gw.Close()
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return b.Bytes()
 }
 
@@ -159,7 +163,9 @@ func tarXz(t *testing.T, entries ...entry) []byte {
 		t.Fatal(err)
 	}
 	makeTar(t, xw, entries)
-	xw.Close()
+	if err := xw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return b.Bytes()
 }
 
@@ -171,8 +177,12 @@ func zipOf(t *testing.T, entries ...entry) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		w.Write([]byte(e.body))
+		if _, err := w.Write([]byte(e.body)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	zw.Close()
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	return b.Bytes()
 }

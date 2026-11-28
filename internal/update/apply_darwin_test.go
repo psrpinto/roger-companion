@@ -162,7 +162,7 @@ func TestCanUpdate(t *testing.T) {
 	if err := os.Chmod(applicationsDir, 0o555); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.Chmod(applicationsDir, 0o755) })
+	t.Cleanup(func() { _ = os.Chmod(applicationsDir, 0o755) })
 	if err := in.CanUpdate(); !errors.Is(err, ErrNotWritable) {
 		t.Errorf("read-only Applications: got %v, want ErrNotWritable", err)
 	}

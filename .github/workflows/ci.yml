@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      all_platforms:
+        description: Also test and build on macOS and Windows
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Fyne's GLFW driver needs these to build with cgo.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
+      - uses: jdx/mise-action@v5
+      - run: mise run lint
+      - run: go vet ./...
+      - run: mise run test
+      - run: mise run build
+
+  build:
+    name: Build (${{ matrix.os }})
+    if: inputs.all_platforms
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      # Use llvm-mingw from mise, not the runner's preinstalled MinGW.
+      - if: runner.os == 'Windows'
+        run: |
+          x86_64-w64-mingw32-clang --version
+          echo "CC=x86_64-w64-mingw32-clang" >> "$GITHUB_ENV"
+      - run: mise run test
+      - run: mise run build

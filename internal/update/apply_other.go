@@ -4,6 +4,8 @@ package update
 
 import (
 	"errors"
+	"os"
+	"os/exec"
 
 	"github.com/fynelabs/selfupdate"
 )
@@ -52,4 +54,15 @@ func (in *Install) Relaunch() error {
 // Cleanup removes what an earlier update left behind. Call it at launch.
 func (in *Install) Cleanup() error {
 	return removeOldExecutable(in.Path)
+}
+
+// startExecutable starts the executable at target with this process's
+// arguments.
+func startExecutable(target string) error {
+	cmd := exec.Command(target, os.Args[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	return cmd.Process.Release()
 }
