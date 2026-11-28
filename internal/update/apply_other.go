@@ -2,7 +2,11 @@
 
 package update
 
-import "github.com/fynelabs/selfupdate"
+import (
+	"errors"
+
+	"github.com/fynelabs/selfupdate"
+)
 
 // CurrentInstall returns the running app's installation.
 func CurrentInstall() (*Install, error) {
@@ -17,6 +21,17 @@ func CurrentInstall() (*Install, error) {
 // ErrNotWritable otherwise.
 func (in *Install) CanUpdate() error {
 	return checkExecutableWritable(in.Path)
+}
+
+// Verify checks a staged update before it's offered. The signed manifest
+// already covers everything here, so there's nothing more to check.
+func (in *Install) Verify(*Staged) error {
+	return nil
+}
+
+// MoveToApplications is only needed on macOS.
+func (in *Install) MoveToApplications() (*Install, error) {
+	return nil, errors.ErrUnsupported
 }
 
 // Apply replaces the app with a staged update. The running process carries on

@@ -15,16 +15,26 @@ import (
 // it can't update itself.
 var ErrNotWritable = errors.New("the install location isn't writable")
 
+// ErrNotInApplications means a macOS app isn't in /Applications, or runs
+// translocated, so it can't update itself until it's moved there.
+var ErrNotInApplications = errors.New("the app isn't in the Applications folder")
+
 // Install is the running app's installation: its executable on Windows and
 // Linux, its app bundle on macOS.
 type Install struct {
 	Path string
 }
 
-// removeStaged removes a staged update after it's applied. A failure is
-// harmless: the next check removes it.
+// removeStaged removes a staged update once it's applied or discarded. A
+// failure is harmless: the next check removes it.
 func removeStaged(s *Staged) {
 	_ = os.RemoveAll(filepath.Dir(s.Path))
+}
+
+// hidden is the hidden file next to p that holds its suffix version, e.g.
+// /dir/.App.old for /dir/App.
+func hidden(p, suffix string) string {
+	return filepath.Join(filepath.Dir(p), "."+filepath.Base(p)+"."+suffix)
 }
 
 // replaceExecutable replaces the executable at target with the one at src.
@@ -55,7 +65,7 @@ func checkExecutableWritable(target string) error {
 
 // oldExecutable is where selfupdate moves the executable it replaces.
 func oldExecutable(target string) string {
-	return filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".old")
+	return hidden(target, "old")
 }
 
 // removeOldExecutable removes the executable an earlier update replaced, if
