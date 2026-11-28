@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#MISE description="Write the signed update manifest (release.json) for a release's packages"
+#USAGE arg "<version>" help="Release version, as X.Y.Z"
+#USAGE arg "[dir]" default="dist" help="Directory holding the packages"
+set -euo pipefail
+
+# Installed copies read release.json to find updates. It lists, per platform,
+# the package that platform updates from, and is signed with minisign.
+v="${usage_version#v}"
+dir="$usage_dir"
+download="https://github.com/$APP_REPO/releases/download/v$v"
+
+assets='{}'
+for platform in darwin-amd64 darwin-arm64 windows-amd64 windows-arm64 linux-amd64 linux-arm64; do
+  arch="${platform#*-}"
+  case "$platform" in
+    darwin-*) file="$APP_NAME-$v-macos-$arch.app.tar.gz" ;;
+    windows-*) file="$APP_NAME-$v-$platform.zip" ;;
+    linux-*) file="$APP_NAME-$v-$platform.tar.xz" ;;
+  esac
+  if [[ ! -f "$dir/$file" ]]; then
+    echo "error: $dir/$file not found" >&2
+    exit 1
+  fi
+  assets=$(jq -c \
+    --arg platform "$platform" \
+    --arg url "$download/$file" \
+    --argjson size "$(wc -c < "$dir/$file" | tr -d ' ')" \
+    --arg sha256 "$(shasum -a 256 "$dir/$file" | cut -d ' ' -f 1)" \
+    '.[$platform] = {url: $url, size: $size, sha256: $sha256}' <<< "$assets")
+done
+
+jq -n \
+  --arg version "$v" \
+  --arg pub_date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --arg notes_url "https://github.com/$APP_REPO/releases/tag/v$v" \
+  --argjson assets "$assets" \
+  '{version: $version, pub_date: $pub_date, notes_url: $notes_url, assets: $assets}' > "$dir/release.json"
+
+minisign -S -s <(fnox get UPDATE_SIGNING_KEY) -m "$dir/release.json"
+
+# Installed copies only trust minisign.pub, so refuse any other key.
+if ! minisign -V -q -p minisign.pub -m "$dir/release.json"; then
+  rm "$dir/release.json" "$dir/release.json.minisig"
+  echo "error: UPDATE_SIGNING_KEY doesn't match minisign.pub" >&2
+  exit 1
+fi

@@ -59,6 +59,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      FNOX_AGE_KEY: ${{ secrets.FNOX_AGE_KEY }}
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -68,6 +70,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - run: fnox ci-redact
+      - run: mise run release:manifest "$APP_VERSION" dist
       - run: (cd dist && sha256sum * > SHA256SUMS)
       - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
         env:

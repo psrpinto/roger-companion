@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Package Roger.exe (amd64, arm64) into dist/ (needs Docker)"
+#MISE description="Package the Windows app (amd64, arm64) into dist/ (needs Docker)"
 #MISE depends=["fyneapp"]
 set -euo pipefail
 

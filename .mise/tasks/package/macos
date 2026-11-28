@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Package Roger.app (amd64, arm64) into DMGs in dist/"
+#MISE description="Package the macOS app (amd64, arm64) into DMGs and update tarballs in dist/"
 #MISE skip_if="{{ os() != 'macos' }}"
 #MISE depends=["fyneapp"]
 set -euo pipefail
@@ -25,6 +25,9 @@ for arch in amd64 arm64; do
   # executable doesn't cover Info.plist and Resources/, so Gatekeeper would
   # report the downloaded app as "damaged".
   codesign --force --options runtime --sign "$identity" "dist/macos-$arch/$APP_NAME.app"
+  # Installed copies update from this tarball (Go can't read a DMG). No
+  # AppleDouble files: the bundle's signature doesn't cover them.
+  COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/$APP_NAME-$APP_VERSION-macos-$arch.app.tar.gz" -C "dist/macos-$arch" "$APP_NAME.app"
   ln -s /Applications "dist/macos-$arch/Applications"
   hdiutil create -volname "$APP_NAME" -srcfolder "dist/macos-$arch" -format UDZO -ov "dist/$APP_NAME-$APP_VERSION-macos-$arch.dmg"
   rm -rf "dist/macos-$arch"

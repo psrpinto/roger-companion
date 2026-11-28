@@ -40,6 +40,26 @@ To release:
 
 The Release workflow runs the same `package` tasks as above, with `APP_VERSION` set from the tag, and publishes a GitHub Release with the packages, a `SHA256SUMS` file, and the version's changelog section as release notes. To reproduce a release build locally, run `APP_VERSION=0.1.0 mise run package`.
 
+### Update signing key
+
+Releases are signed with the [minisign](https://jedisct1.github.io/minisign/) key `UPDATE_SIGNING_KEY`, whose public key is `minisign.pub`. If the secret key is lost, installed copies can no longer update.
+
+To rotate it:
+
+1. Generate a key and store it, then delete the secret key file:
+   ```sh
+   minisign -G -W -p minisign.next.pub -s new.key
+   fnox set UPDATE_SIGNING_KEY_NEXT --from-file new.key
+   rm new.key
+   ```
+2. Release, so installed copies trust the new key too. Copies that skip this release can't verify releases signed with the new key, so wait until most users have it.
+3. Switch to the new key:
+   ```sh
+   fnox get UPDATE_SIGNING_KEY_NEXT | fnox set UPDATE_SIGNING_KEY
+   fnox remove UPDATE_SIGNING_KEY_NEXT
+   mv minisign.next.pub minisign.pub
+   ```
+
 ## Secrets
 
 Secrets are encrypted with [age](https://age-encryption.org) in `fnox.toml` and read with [fnox](https://fnox.jdx.dev) (e.g. `fnox get MACOS_CERT_PASSWORD`). Anyone whose public key is in `recipients` can decrypt them with their private key at `.mise/age.txt` (gitignored). CI has its own key, in the `FNOX_AGE_KEY` repository secret.

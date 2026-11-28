@@ -4,6 +4,9 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- Releases include a signed update manifest (`release.json`), in preparation for automatic updates.
+
 ## [0.0.2] - 2026-11-28
 
 ### Fixed
