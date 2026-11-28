@@ -13,8 +13,8 @@ import (
 var translationsFS embed.FS
 
 func main() {
-	a := app.NewWithID("io.github.psrpinto.roger-companion")
-	w := a.NewWindow("Roger")
+	a := app.New()
+	w := a.NewWindow(a.Metadata().Name)
 
 	if err := lang.AddTranslationsFS(translationsFS, "translations"); err != nil {
 		fyne.LogError("failed to load translations", err)

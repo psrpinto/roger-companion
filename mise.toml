@@ -1,6 +1,12 @@
+[vars]
+app_name = "Roger"
+app_id = "io.github.psrpinto.roger-companion"
+app_version = "0.0.0"
+
 [tools]
 go = "1.27.4"
 "go:fyne.io/tools/cmd/fyne" = "1.7.5"
+"go:github.com/fyne-io/fyne-cross" = "1.6.3"
 
 # Apple's linker warns "ignoring duplicate libraries: '-lobjc'" because cmd/go
 # passes -lobjc once per Objective-C cgo package (Fyne has several). Harmless;
@@ -16,13 +22,80 @@ run = "mise install"
 [tasks.start]
 description = "Run the app"
 alias = "s"
+depends = ["fyneapp"]
 run = "go run ."
 
-[tasks."package:macos"]
-description = "Package Roger.app (universal) into dist/"
+# FyneApp.toml is generated, not committed because `fyne package` increments Build in
+# it after every run, which generates noise.
+[tasks.fyneapp]
+description = "Generate FyneApp.toml (app metadata read by fyne and fyne-cross)"
+hide = true
 run = '''
-rm -rf dist/Roger.app
+cat > FyneApp.toml <<'EOF'
+[Details]
+Icon = "Icon.png"
+Name = "{{vars.app_name}}"
+ID = "{{vars.app_id}}"
+Version = "{{vars.app_version}}"
+Build = 1
+
+[Migrations]
+fyneDo = true
+EOF
+'''
+
+[tasks."package:macos"]
+description = "Package Roger.app (amd64, arm64) into DMGs in dist/"
+skip_if = "{{ os() != 'macos' }}"
+depends = ["fyneapp"]
+# `fyne package --os darwin` always builds a universal binary, so build each
+# arch with `fyne build` and hand the executable to `fyne package`. --exe must
+# be absolute: a relative path is resolved against --src, not found, and fyne
+# silently falls back to building universal.
+run = '''
+for arch in amd64 arm64; do
+  rm -rf dist/macos-$arch
+  mkdir -p dist/macos-$arch
+  fyne build --os darwin/$arch -o "dist/macos-$arch/{{vars.app_name}}"
+  (cd dist/macos-$arch && fyne package --os darwin --src ../.. --exe "$PWD/{{vars.app_name}}")
+  rm "dist/macos-$arch/{{vars.app_name}}"
+  ln -s /Applications dist/macos-$arch/Applications
+  hdiutil create -volname "{{vars.app_name}}" -srcfolder dist/macos-$arch -format UDZO -ov "dist/{{vars.app_name}}-macos-$arch.dmg"
+  rm -rf dist/macos-$arch
+done
+'''
+
+# Windows and Linux build in Docker via fyne-cross, from any host. The images
+# ship an older Go than go.mod requires, so let Go download the pinned toolchain.
+# fyne-cross always writes to ./fyne-cross, so move the archives into dist/.
+[tasks."package:windows"]
+description = "Package Roger.exe (amd64, arm64) into dist/ (needs Docker)"
+depends = ["fyneapp"]
+run = '''
+fyne-cross windows -arch=amd64,arm64 -env GOTOOLCHAIN=auto
 mkdir -p dist
-cd dist
-fyne package --os darwin --src ..
+mv "fyne-cross/dist/windows-amd64/{{vars.app_name}}.exe.zip" "dist/{{vars.app_name}}-windows-amd64.zip"
+mv "fyne-cross/dist/windows-arm64/{{vars.app_name}}.exe.zip" "dist/{{vars.app_name}}-windows-arm64.zip"
+rm -rf fyne-cross
+'''
+
+[tasks."package:linux"]
+description = "Package Roger for Linux (amd64, arm64) into dist/ (needs Docker)"
+depends = ["fyneapp"]
+run = '''
+fyne-cross linux -arch=amd64,arm64 -env GOTOOLCHAIN=auto
+mkdir -p dist
+mv "fyne-cross/dist/linux-amd64/{{vars.app_name}}.tar.xz" "dist/{{vars.app_name}}-linux-amd64.tar.xz"
+mv "fyne-cross/dist/linux-arm64/{{vars.app_name}}.tar.xz" "dist/{{vars.app_name}}-linux-arm64.tar.xz"
+rm -rf fyne-cross
+'''
+
+[tasks.package]
+description = "Package for all platforms"
+# Sequential: each `fyne package` writes fyne_metadata_init.go into the source
+# dir, so parallel runs clobber each other.
+run = '''
+mise run package:macos
+mise run package:windows
+mise run package:linux
 '''
