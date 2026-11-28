@@ -4,6 +4,9 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+- Roger checks for updates 2 seconds after it opens, instead of 10.
+
 ## [0.0.4] - 2026-11-28
 
 ### Added
