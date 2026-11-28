@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Print the CHANGELOG.md section for a version (used as the release notes)"
+#USAGE arg "<version>" help="Version, as X.Y.Z"
+set -euo pipefail
+
+# Prints the lines between "## [<version>]" and the next "## " heading, without
+# surrounding blank lines or link reference definitions. Fails if the section
+# is missing or empty.
+v="${usage_version#v}"
+awk -v heading="## [$v]" '
+  /^## / { if (found) exit; if (index($0, heading) == 1) found = 1; next }
+  !found || /^\[[^]]*\]: / { next }
+  { lines[++n] = $0 }
+  END {
+    first = 1; while (first <= n && lines[first] ~ /^[[:space:]]*$/) first++
+    last = n; while (last >= first && lines[last] ~ /^[[:space:]]*$/) last--
+    if (first > last) exit 1
+    for (i = first; i <= last; i++) print lines[i]
+  }
+' CHANGELOG.md || {
+  echo "error: CHANGELOG.md has no notes for $v; add a \"## [$v] - <date>\" section" >&2
+  exit 1
+}
