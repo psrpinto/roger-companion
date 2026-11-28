@@ -37,7 +37,7 @@ To test other cases:
 
 - **Tampered update:** change a byte of a served package.
 - **Move now:** pass `--outside-applications` to `release:run-old`.
-- **Check again** before the daily check: click **Check now**.
+- **Automatic check:** it runs at most once a day. Quit the app, run `mise run release:reset-check`, then relaunch it (or run `release:run-old` again). It checks about 2 s after it starts. To check straight away instead, click **Check now**.
 
 ## Releasing
 

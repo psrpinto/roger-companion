@@ -13,7 +13,7 @@ const (
 	// Interval is how often automatic checks run.
 	Interval = 24 * time.Hour
 	// startDelay keeps the first automatic check from slowing down launch.
-	startDelay = 10 * time.Second
+	startDelay = 2 * time.Second
 	// poll is how often Run looks at the clock. Timers don't run while the
 	// computer sleeps, so a single 24 h timer could fire days late.
 	poll = time.Hour

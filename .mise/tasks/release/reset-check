@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+#MISE description="Forget the last update check, so the app checks again 2 s after it next starts"
+set -euo pipefail
+
+# Fyne's config root (fyne.io/fyne/v2/internal/app/config_*.go).
+case "$(uname)" in
+  Darwin) root="$HOME/Library/Preferences" ;;
+  Linux) root="${XDG_CONFIG_HOME:-$HOME/.config}" ;;
+  *) root="$APPDATA" ;;
+esac
+prefs="$root/fyne/$APP_ID/preferences.json"
+
+if [[ ! -f "$prefs" ]]; then
+  echo "No preferences at $prefs; nothing to reset."
+  exit 0
+fi
+
+# A running app writes its own copy of the preferences back.
+if command -v pgrep >/dev/null && pgrep -x "$APP_NAME" >/dev/null; then
+  echo "error: $APP_NAME is running; quit it first" >&2
+  exit 1
+fi
+tmp=$(mktemp)
+jq 'del(."update.lastCheck")' "$prefs" >"$tmp"
+mv "$tmp" "$prefs"
+echo "Reset the last update check in $prefs."
