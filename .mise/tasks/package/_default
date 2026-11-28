@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+#MISE description="Package for all platforms"
+set -euo pipefail
+
+# Sequential: each `fyne package` writes fyne_metadata_init.go into the source
+# dir, so parallel runs clobber each other.
+mise run package:macos
+mise run package:windows
+mise run package:linux

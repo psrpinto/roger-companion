@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+#MISE description="Tag the current main commit as v<version> and push the tag to publish a release"
+#USAGE arg "<version>" help="Version to release, as X.Y.Z"
+set -euo pipefail
+
+# Pushing the tag starts .github/workflows/release.yml, which builds every
+# package and publishes the GitHub Release.
+v="${usage_version#v}"
+if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "error: version must be X.Y.Z, got '$usage_version'" >&2
+  exit 1
+fi
+if [[ "$(git branch --show-current)" != main ]]; then
+  echo "error: releases are made from main" >&2
+  exit 1
+fi
+if ! git diff --quiet HEAD; then
+  echo "error: uncommitted changes" >&2
+  exit 1
+fi
+git fetch --quiet origin main
+if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
+  echo "error: main is not in sync with origin/main" >&2
+  exit 1
+fi
+git tag --annotate "v$v" --message "$APP_NAME $v"
+git push origin "v$v"
+echo "Release workflow started: gh run watch \$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"

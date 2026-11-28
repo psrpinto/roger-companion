@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+#MISE description="Generate FyneApp.toml (app metadata read by fyne and fyne-cross)"
+#MISE hide=true
+set -euo pipefail
+
+# FyneApp.toml is generated, not committed because `fyne package` increments Build in
+# it after every run, which generates noise.
+cat > FyneApp.toml <<TOML
+[Details]
+Icon = "Icon.png"
+Name = "$APP_NAME"
+ID = "$APP_ID"
+Version = "$APP_VERSION"
+Build = 1
+
+[Migrations]
+fyneDo = true
+TOML
