@@ -50,13 +50,13 @@ The workflow packages every platform and publishes a GitHub Release with the cha
 
 ### Update signing key
 
-Releases are signed with the [minisign](https://jedisct1.github.io/minisign/) key `UPDATE_SIGNING_KEY`, whose public key is `minisign.pub`. If it's lost, installed copies can't update anymore.
+Releases are signed with the [minisign](https://jedisct1.github.io/minisign/) key `UPDATE_SIGNING_KEY`, whose public key is `internal/update/minisign.pub`. If it's lost, installed copies can't update anymore.
 
 To rotate it:
 
 1. Generate the new key, store it, and delete the file:
    ```sh
-   minisign -G -W -p minisign.next.pub -s new.key
+   minisign -G -W -p internal/update/minisign.next.pub -s new.key
    fnox set UPDATE_SIGNING_KEY_NEXT --from-file new.key
    rm new.key
    ```
@@ -65,7 +65,7 @@ To rotate it:
    ```sh
    fnox get UPDATE_SIGNING_KEY_NEXT | fnox set UPDATE_SIGNING_KEY
    fnox remove UPDATE_SIGNING_KEY_NEXT
-   mv minisign.next.pub minisign.pub
+   mv internal/update/minisign.next.pub internal/update/minisign.pub
    ```
 
 ## Secrets

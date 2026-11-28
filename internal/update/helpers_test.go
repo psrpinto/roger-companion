@@ -36,7 +36,7 @@ func newTestKey(t *testing.T) *testKey {
 	}
 	k := &testKey{priv: priv}
 	rand.Read(k.id[:])
-	k.pub, err = ParseKey(k.encodedPublic())
+	k.pub, err = parseKey(k.encodedPublic())
 	if err != nil {
 		t.Fatal(err)
 	}

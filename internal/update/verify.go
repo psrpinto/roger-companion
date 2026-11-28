@@ -11,9 +11,9 @@ import (
 // SHA-256, didn't match. Whatever failed is discarded.
 var ErrVerification = errors.New("update failed verification")
 
-// ParseKey parses a minisign public key, either the contents of a .pub file
+// parseKey parses a minisign public key, either the contents of a .pub file
 // or the bare base64 key.
-func ParseKey(s string) (minisign.PublicKey, error) {
+func parseKey(s string) (minisign.PublicKey, error) {
 	if k, err := minisign.DecodePublicKey(s); err == nil {
 		return k, nil
 	}

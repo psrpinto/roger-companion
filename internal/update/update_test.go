@@ -27,13 +27,13 @@ func checker(r *release, current string, keys ...*testKey) *Checker {
 func TestParseKeyAcceptsFileAndBareKey(t *testing.T) {
 	k := newTestKey(t)
 	file := k.encodedPublic()
-	if _, err := ParseKey(file); err != nil {
+	if _, err := parseKey(file); err != nil {
 		t.Errorf("file: %v", err)
 	}
-	if _, err := ParseKey(file[len("untrusted comment: minisign public key\n") : len(file)-1]); err != nil {
+	if _, err := parseKey(file[len("untrusted comment: minisign public key\n") : len(file)-1]); err != nil {
 		t.Errorf("bare key: %v", err)
 	}
-	if _, err := ParseKey("nonsense"); err == nil {
+	if _, err := parseKey("nonsense"); err == nil {
 		t.Error("nonsense parsed")
 	}
 }
@@ -388,7 +388,7 @@ func TestVerifyAcceptsMinisignCLISignature(t *testing.T) {
 	pub, _ := os.ReadFile("testdata/minisign.pub")
 	data, _ := os.ReadFile("testdata/release.json")
 	sig, _ := os.ReadFile("testdata/release.json.minisig")
-	k, err := ParseKey(string(pub))
+	k, err := parseKey(string(pub))
 	if err != nil {
 		t.Fatal(err)
 	}

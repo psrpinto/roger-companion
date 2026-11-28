@@ -51,7 +51,7 @@ if [[ -n "${usage_key:-}" ]]; then
   pub="${usage_key%.key}.pub"
 else
   minisign -S -s <(fnox get UPDATE_SIGNING_KEY) -m "$dir/release.json"
-  pub=minisign.pub
+  pub=internal/update/minisign.pub
 fi
 
 # Refuse a key installed copies wouldn't trust.

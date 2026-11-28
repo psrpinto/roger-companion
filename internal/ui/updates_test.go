@@ -31,7 +31,7 @@ func (f *fakeInstall) MoveToApplications() (*update.Install, error) {
 }
 
 func newTestUpdates(t *testing.T, install *fakeInstall) *Updates {
-	u := NewUpdates(context.Background(), test.NewTempApp(t), nil, nil)
+	u := newUpdates(context.Background(), test.NewTempApp(t), nil, nil)
 	u.install = install
 	return u
 }

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"net/url"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -57,9 +59,47 @@ type Updates struct {
 }
 
 // NewUpdates returns the update state of app. Checks stop when ctx is done.
-// updater is nil in development builds, and install is nil if the running
-// installation is unknown, in which case updates can only be downloaded.
-func NewUpdates(ctx context.Context, app fyne.App, updater *update.Updater, install *update.Install) *Updates {
+// Only packaged release builds check for updates.
+func NewUpdates(ctx context.Context, app fyne.App) *Updates {
+	meta := app.Metadata()
+	if !meta.Release {
+		return newUpdates(ctx, app, nil, nil)
+	}
+
+	install, err := update.CurrentInstall()
+	if err != nil {
+		fyne.LogError("unknown installation, updates can only be downloaded", err)
+	} else if err := install.Cleanup(); err != nil {
+		fyne.LogError("failed to clean up after the last update", err)
+	}
+
+	keys, err := update.TrustedKeys()
+	if err != nil {
+		fyne.LogError("failed to load update keys", err)
+		return newUpdates(ctx, app, nil, nil)
+	}
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		fyne.LogError("no cache directory for updates", err)
+		return newUpdates(ctx, app, nil, nil)
+	}
+	manifestURL := os.Getenv("UPDATE_URL")
+	if manifestURL == "" {
+		manifestURL = update.DefaultURL(meta.Custom["Repo"])
+	}
+
+	updater := &update.Updater{
+		Checker: &update.Checker{ManifestURL: manifestURL, Keys: keys, Current: meta.Version},
+		Dir:     filepath.Join(cache, app.UniqueID(), "updates"),
+		AppName: meta.Name,
+	}
+	return newUpdates(ctx, app, updater, install)
+}
+
+// newUpdates returns the update state of app. updater is nil in development
+// builds, and install is nil if the running installation is unknown, in
+// which case updates can only be downloaded.
+func newUpdates(ctx context.Context, app fyne.App, updater *update.Updater, install *update.Install) *Updates {
 	u := &Updates{
 		app:         app,
 		ctx:         ctx,

@@ -11,7 +11,7 @@ if [[ ! -f "$keys/test.pub" ]]; then
   exit 1
 fi
 # A single -X: fyne loses all but the last one.
-export GOFLAGS="-ldflags=-X=main.testPublicKey=$(tail -n 1 "$keys/test.pub")"
+export GOFLAGS="-ldflags=-X=$(go list -m)/internal/update.testPublicKey=$(tail -n 1 "$keys/test.pub")"
 export APP_VERSION="${usage_version#v}"
 
 if [[ "$(uname)" == Darwin ]]; then
