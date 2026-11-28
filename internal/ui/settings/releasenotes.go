@@ -1,4 +1,4 @@
-package ui
+package settings
 
 import (
 	"time"
@@ -11,11 +11,11 @@ import (
 	"github.com/psrpinto/roger-companion/internal/changelog"
 )
 
-// notesView shows the release notes, newest first: those of the update
+// NewReleaseNotes returns a view of the release notes, newest first: those of the update
 // that's waiting, if any, then those of the installed version and earlier
 // ones. current is the installed version, and installed the changelog
 // built into the app.
-func notesView(current string, installed []changelog.Release, updates *Updates, back func()) fyne.CanvasObject {
+func NewReleaseNotes(current string, installed []changelog.Release, updates *Updates, back func()) fyne.CanvasObject {
 	var blocks []fyne.CanvasObject
 	if s, ready := updates.Waiting(); s != nil {
 		status := lang.L("Available")

@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/lang"
 
 	"github.com/psrpinto/roger-companion/internal/ui"
+	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
 //go:embed translations/*.json
@@ -27,7 +28,7 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.Lifecycle().SetOnStopped(cancel)
 
-	updates := ui.NewUpdates(ctx, a)
+	updates := settings.NewUpdates(ctx, a)
 	w := ui.NewWindow(a, updates, changes)
 	updates.OnAvailable = w.SetUpdateAvailable
 	updates.OnReleaseNotes = w.ShowReleaseNotes

@@ -1,4 +1,6 @@
-package ui
+// Package settings is the Settings view: updates, the release notes and
+// information about the app.
+package settings
 
 import (
 	"net/url"
@@ -11,7 +13,8 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-func settingsView(a fyne.App, updates *Updates, back func()) fyne.CanvasObject {
+// NewView returns the Settings view. back leaves it.
+func NewView(a fyne.App, updates *Updates, back func()) fyne.CanvasObject {
 	sections := container.NewVBox(
 		widget.NewCard(lang.L("Updates"), "", updates.View()),
 		widget.NewCard(lang.L("About"), "", aboutView(a)),

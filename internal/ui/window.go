@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/changelog"
+	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
 // Window is the main window. It shows the home view, Settings or the
@@ -20,7 +21,7 @@ import (
 type Window struct {
 	fyne.Window
 	app            fyne.App
-	updates        *Updates
+	updates        *settings.Updates
 	releases       []changelog.Release
 	body           *fyne.Container
 	home, settings fyne.CanvasObject
@@ -29,7 +30,7 @@ type Window struct {
 }
 
 // NewWindow creates the main window. changes is the app's CHANGELOG.md.
-func NewWindow(a fyne.App, updates *Updates, changes string) *Window {
+func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 	name := a.Metadata().Name
 	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
 
@@ -42,11 +43,11 @@ func NewWindow(a fyne.App, updates *Updates, changes string) *Window {
 	w.updateDot = canvas.NewRectangle(color.Transparent)
 	w.updateDot.SetMinSize(fyne.NewSquareSize(8))
 	w.updateDot.CornerRadius = 4
-	settings := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
-	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settings), widget.NewSeparator())
+	settingsCorner := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
+	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settingsCorner), widget.NewSeparator())
 
 	w.home = layout.NewSpacer()
-	w.settings = settingsView(a, updates, w.ShowHome)
+	w.settings = settings.NewView(a, updates, w.ShowHome)
 	w.body = container.NewStack(w.home)
 
 	minSize := canvas.NewRectangle(color.Transparent)
@@ -69,7 +70,7 @@ func (w *Window) ShowSettings() {
 // ShowReleaseNotes shows the release notes. It builds them again each time,
 // so they include an update found since.
 func (w *Window) ShowReleaseNotes() {
-	w.show(notesView(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings))
+	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings))
 }
 
 // ShowHome shows the home view.
