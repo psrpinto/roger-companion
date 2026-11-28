@@ -4,6 +4,8 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.0.1] - 2026-11-28
+
 ### Added
 - First release of Roger.
 - Packages for macOS (Intel and Apple silicon), Windows and Linux (x64 and ARM64).
