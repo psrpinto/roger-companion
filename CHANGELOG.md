@@ -6,6 +6,7 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ### Added
 - Release notes in the app. Open them from **Release notes** in Settings → Updates: they show what's new in that update and in every version since yours, and the notes of earlier versions.
+- Open Settings with ⌘, on macOS, or Ctrl+, on Windows and Linux.
 
 ### Changed
 - Roger no longer switches to Settings when it finds an update. A dot on the Settings button shows that one is waiting.

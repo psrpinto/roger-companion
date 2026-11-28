@@ -7,6 +7,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -56,7 +57,10 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 
 	// Fyne moves an item labelled exactly "Settings…" into the macOS app
 	// menu, so the label isn't translated.
-	w.SetMainMenu(fyne.NewMainMenu(fyne.NewMenu(lang.L("File"), fyne.NewMenuItem("Settings…", w.ShowSettings))))
+	settingsItem := fyne.NewMenuItem("Settings…", w.ShowSettings)
+	settingsItem.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyComma, Modifier: fyne.KeyModifierShortcutDefault}
+	w.Canvas().AddShortcut(settingsItem.Shortcut, func(fyne.Shortcut) { w.ShowSettings() })
+	w.SetMainMenu(fyne.NewMainMenu(fyne.NewMenu(lang.L("File"), settingsItem)))
 	w.SetMaster()
 	w.Resize(fyne.NewSize(960, 640))
 	return w
