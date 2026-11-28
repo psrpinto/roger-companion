@@ -9,6 +9,7 @@
     "An update failed verification and was discarded.": "An update failed verification and was discarded.",
     "Automatically check for updates": "Automatically check for updates",
     "Available": "Available",
+    "Back": "Back",
     "Build": "Build",
     "Built": "Built",
     "Check now": "Check now",
@@ -37,5 +38,6 @@
     "Updates are off in development builds.": "Updates are off in development builds.",
     "Updates": "Updates",
     "Version": "Version",
+    "View": "View",
     "You're up to date.": "You're up to date."
 }

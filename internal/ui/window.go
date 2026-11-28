@@ -26,6 +26,9 @@ type Window struct {
 	releases       []changelog.Release
 	body           *fyne.Container
 	home, settings fyne.CanvasObject
+	// back leaves the view shown, or is nil on the home view.
+	back     func()
+	backItem *fyne.MenuItem
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
 }
@@ -60,7 +63,20 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 	settingsItem := fyne.NewMenuItem("Settings…", w.ShowSettings)
 	settingsItem.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyComma, Modifier: fyne.KeyModifierShortcutDefault}
 	w.Canvas().AddShortcut(settingsItem.Shortcut, func(fyne.Shortcut) { w.ShowSettings() })
-	w.SetMainMenu(fyne.NewMainMenu(fyne.NewMenu(lang.L("File"), settingsItem)))
+	w.backItem = fyne.NewMenuItem(lang.L("Back"), w.goBack)
+	w.backItem.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyLeftBracket, Modifier: fyne.KeyModifierShortcutDefault}
+	w.backItem.Disabled = true
+	w.Canvas().AddShortcut(w.backItem.Shortcut, func(fyne.Shortcut) { w.goBack() })
+	// Esc only reaches the canvas while no widget has focus.
+	w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
+		if e.Name == fyne.KeyEscape {
+			w.goBack()
+		}
+	})
+	w.SetMainMenu(fyne.NewMainMenu(
+		fyne.NewMenu(lang.L("File"), settingsItem),
+		fyne.NewMenu(lang.L("View"), w.backItem),
+	))
 	w.SetMaster()
 	w.Resize(fyne.NewSize(960, 640))
 	return w
@@ -68,18 +84,18 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 
 // ShowSettings shows the Settings view.
 func (w *Window) ShowSettings() {
-	w.show(w.settings)
+	w.show(w.settings, w.ShowHome)
 }
 
 // ShowReleaseNotes shows the release notes. It builds them again each time,
 // so they include an update found since.
 func (w *Window) ShowReleaseNotes() {
-	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings))
+	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings), w.ShowSettings)
 }
 
 // ShowHome shows the home view.
 func (w *Window) ShowHome() {
-	w.show(w.home)
+	w.show(w.home, nil)
 }
 
 // SetUpdateAvailable shows or hides the dot that marks a new version on the
@@ -92,7 +108,18 @@ func (w *Window) SetUpdateAvailable(available bool) {
 	w.updateDot.Refresh()
 }
 
-func (w *Window) show(view fyne.CanvasObject) {
+// show shows view. back leaves it, and is nil for the home view.
+func (w *Window) show(view fyne.CanvasObject, back func()) {
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
+	w.back = back
+	w.backItem.Disabled = back == nil
+	w.MainMenu().Refresh()
+}
+
+// goBack leaves the view shown, unless it's the home view.
+func (w *Window) goBack() {
+	if w.back != nil {
+		w.back()
+	}
 }
