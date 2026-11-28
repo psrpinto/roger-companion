@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 )
 
@@ -33,12 +34,17 @@ type Updater struct {
 	Dir string
 	// AppName names the executable or app bundle in the packages.
 	AppName string
+
+	// mu keeps checks from running at the same time, since they share Dir.
+	mu sync.Mutex
 }
 
 // CheckAndStage checks for a newer release and stages it. When there's none,
 // it removes any update staged earlier, which can only be for an older or the
 // running version.
 func (u *Updater) CheckAndStage(ctx context.Context) Result {
+	u.mu.Lock()
+	defer u.mu.Unlock()
 	m, err := u.Checker.Check(ctx)
 	if err != nil {
 		return Result{Err: err}
@@ -58,6 +64,8 @@ type Schedule struct {
 	Now          func() time.Time
 	LastCheck    func() time.Time
 	SetLastCheck func(time.Time)
+	// Enabled reports whether automatic checks are on; nil means they are.
+	Enabled func() bool
 	// OnResult receives the result of each check, from Run's goroutine.
 	OnResult func(Result)
 }
@@ -73,18 +81,26 @@ func (u *Updater) Run(ctx context.Context, s Schedule) {
 			return
 		case <-timer.C:
 		}
-		if now := s.Now(); due(now, s.LastCheck()) {
-			r := u.CheckAndStage(ctx)
+		if (s.Enabled == nil || s.Enabled()) && due(s.Now(), s.LastCheck()) {
+			r := u.CheckNow(ctx, s)
 			if ctx.Err() != nil {
 				return
-			}
-			if completed(r.Err) {
-				s.SetLastCheck(now)
 			}
 			s.OnResult(r)
 		}
 		timer.Reset(poll)
 	}
+}
+
+// CheckNow checks for a newer release and stages it, and records the time
+// of a check that got an answer with s.SetLastCheck.
+func (u *Updater) CheckNow(ctx context.Context, s Schedule) Result {
+	now := s.Now()
+	r := u.CheckAndStage(ctx)
+	if ctx.Err() == nil && completed(r.Err) {
+		s.SetLastCheck(now)
+	}
+	return r
 }
 
 // due reports whether an automatic check is due. A last check in the future

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -320,6 +321,29 @@ func TestCheckAndStageRemovesStaleUpdates(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("%s still exists", dir)
+	}
+}
+
+func TestCheckNowRecordsAnsweredChecks(t *testing.T) {
+	k := newTestKey(t)
+	r := newRelease(t)
+	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+	var last time.Time
+	s := Schedule{Now: func() time.Time { return now }, SetLastCheck: func(t time.Time) { last = t }}
+	u := &Updater{Checker: checker(r, "1.0.0", k), Dir: filepath.Join(t.TempDir(), "updates"), AppName: appName}
+
+	// No manifest yet: an answer, so it counts.
+	if res := u.CheckNow(context.Background(), s); !errors.Is(res.Err, ErrNoInfo) || !last.Equal(now) {
+		t.Errorf("404: got %+v, last check %v", res, last)
+	}
+
+	// A server error doesn't count, so the next poll retries.
+	last = time.Time{}
+	r.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	if res := u.CheckNow(context.Background(), s); res.Err == nil || !last.IsZero() {
+		t.Errorf("502: got %+v, last check %v", res, last)
 	}
 }
 

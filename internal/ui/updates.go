@@ -1,0 +1,345 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/url"
+	"sync"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/update"
+)
+
+// Preference keys.
+const (
+	lastCheckKey = "update.lastCheck"
+	autoCheckKey = "update.autoCheck"
+)
+
+// installer is what Updates needs from an update.Install.
+type installer interface {
+	CanUpdate() error
+	Verify(*update.Staged) error
+	Apply(*update.Staged) error
+	Relaunch() error
+	MoveToApplications() (*update.Install, error)
+}
+
+// Updates runs update checks and shows their state in the Updates section of
+// Settings.
+type Updates struct {
+	// OnFound is called when a check finds a new version, to show it.
+	OnFound func()
+
+	app     fyne.App
+	ctx     context.Context
+	updater *update.Updater // nil in development builds
+	install installer       // nil if the installation is unknown
+
+	// ready is a verified update that can be installed. A check can finish
+	// while the app quits, so it's guarded by mu.
+	mu    sync.Mutex
+	ready *update.Staged
+
+	// found is the version shown, so OnFound is called once per version.
+	found string
+
+	lastChecked *widget.Label
+	check       *widget.Button
+	result      *widget.Label
+	status      *fyne.Container
+}
+
+// NewUpdates returns the update state of app. Checks stop when ctx is done.
+// updater is nil in development builds, and install is nil if the running
+// installation is unknown, in which case updates can only be downloaded.
+func NewUpdates(ctx context.Context, app fyne.App, updater *update.Updater, install *update.Install) *Updates {
+	u := &Updates{
+		app:         app,
+		ctx:         ctx,
+		updater:     updater,
+		lastChecked: widget.NewLabel(""),
+		result:      widget.NewLabel(""),
+		status:      container.NewVBox(),
+	}
+	if install != nil {
+		u.install = install
+	}
+	u.result.Wrapping = fyne.TextWrapWord
+	u.check = widget.NewButton(lang.L("Check now"), u.checkNow)
+	u.showLastCheck()
+	return u
+}
+
+// Start runs automatic checks in the background.
+func (u *Updates) Start() {
+	if u.updater != nil {
+		go u.updater.Run(u.ctx, u.schedule())
+	}
+}
+
+// ApplyPending installs the update that's ready, if any. Call it once the
+// app has stopped.
+func (u *Updates) ApplyPending() {
+	u.mu.Lock()
+	s := u.ready
+	u.ready = nil
+	u.mu.Unlock()
+	if s == nil {
+		return
+	}
+	if err := u.install.Apply(s); err != nil {
+		fyne.LogError("failed to install the update", err)
+	}
+}
+
+// View is the Updates section of Settings.
+func (u *Updates) View() fyne.CanvasObject {
+	meta := u.app.Metadata()
+	version := widget.NewLabel(lang.L("{{.App}} {{.Version}}", map[string]string{"App": meta.Name, "Version": meta.Version}))
+	if u.updater == nil {
+		return container.NewVBox(version, widget.NewLabel(lang.L("Updates are off in development builds.")))
+	}
+
+	prefs := u.app.Preferences()
+	auto := widget.NewCheck(lang.L("Automatically check for updates"), nil)
+	auto.SetChecked(prefs.BoolWithFallback(autoCheckKey, true))
+	auto.OnChanged = func(on bool) { prefs.SetBool(autoCheckKey, on) }
+
+	return container.NewVBox(
+		version,
+		u.lastChecked,
+		container.NewBorder(nil, nil, u.check, nil, u.result),
+		auto,
+		u.status,
+	)
+}
+
+func (u *Updates) schedule() update.Schedule {
+	prefs := u.app.Preferences()
+	return update.Schedule{
+		Now:       time.Now,
+		LastCheck: u.lastCheck,
+		SetLastCheck: func(t time.Time) {
+			prefs.SetString(lastCheckKey, t.UTC().Format(time.RFC3339))
+		},
+		Enabled:  func() bool { return prefs.BoolWithFallback(autoCheckKey, true) },
+		OnResult: func(r update.Result) { u.handle(r, false) },
+	}
+}
+
+func (u *Updates) lastCheck() time.Time {
+	t, _ := time.Parse(time.RFC3339, u.app.Preferences().String(lastCheckKey))
+	return t
+}
+
+func (u *Updates) showLastCheck() {
+	t := u.lastCheck()
+	if t.IsZero() {
+		u.lastChecked.SetText(lang.L("Not checked yet"))
+		return
+	}
+	u.lastChecked.SetText(lang.L("Last checked {{.When}}", map[string]string{"When": t.Local().Format("2 Jan 2006, 15:04")}))
+}
+
+func (u *Updates) checkNow() {
+	u.check.Disable()
+	u.result.SetText(lang.L("Checking…"))
+	go func() {
+		r := u.updater.CheckNow(u.ctx, u.schedule())
+		if u.ctx.Err() == nil {
+			u.handle(r, true)
+		}
+	}()
+}
+
+// handle shows the result of a check, from the checking goroutine. manual
+// is true for "Check now", whose outcome is always shown; automatic checks
+// only show what the user needs to act on.
+func (u *Updates) handle(r update.Result, manual bool) {
+	var canInstall error
+	if r.Staged != nil {
+		if u.install == nil {
+			canInstall = update.ErrNotWritable
+		} else if err := u.install.Verify(r.Staged); err != nil {
+			r = update.Result{Err: err}
+		} else {
+			canInstall = u.install.CanUpdate()
+		}
+	}
+
+	u.mu.Lock()
+	switch {
+	case r.Staged != nil && canInstall == nil:
+		u.ready = r.Staged
+	case r.Staged != nil, r.Err == nil, errors.Is(r.Err, update.ErrVerification):
+		u.ready = nil
+	}
+	u.mu.Unlock()
+
+	fyne.Do(func() { u.show(r, canInstall, manual) })
+}
+
+func (u *Updates) show(r update.Result, canInstall error, manual bool) {
+	u.showLastCheck()
+	if manual {
+		u.check.Enable()
+		u.result.SetText("")
+	}
+	switch {
+	case r.Staged != nil:
+		u.showFound(r.Staged, canInstall)
+		if u.found != r.Staged.Version {
+			u.found = r.Staged.Version
+			if u.OnFound != nil {
+				u.OnFound()
+			}
+		}
+	case errors.Is(r.Err, update.ErrVerification):
+		fyne.LogError("an update failed verification", r.Err)
+		u.found = ""
+		u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
+	case r.Err == nil:
+		u.found = ""
+		u.setStatus()
+		if manual {
+			u.result.SetText(lang.L("You're up to date."))
+		}
+	case errors.Is(r.Err, update.ErrNoInfo):
+		if manual {
+			u.result.SetText(lang.L("No update information is available."))
+		}
+	default:
+		if manual {
+			fyne.LogError("update check failed", r.Err)
+			u.result.SetText(lang.L("Couldn't check for updates: {{.Error}}", map[string]string{"Error": r.Err.Error()}))
+		}
+	}
+}
+
+// showFound shows a new version, and how to install it.
+func (u *Updates) showFound(s *update.Staged, canInstall error) {
+	meta := u.app.Metadata()
+	data := map[string]string{"App": meta.Name, "Version": s.Version, "Current": meta.Version}
+	notes := widget.NewButton(lang.L("Release notes"), func() { u.openURL(s.NotesURL) })
+	message := wrapped("")
+
+	switch {
+	case canInstall == nil:
+		message.SetText(lang.L("Restart to update (you're on {{.Current}}).", data))
+		restart := widget.NewButton(lang.L("Restart now"), nil)
+		restart.Importance = widget.HighImportance
+		restart.OnTapped = func() { u.restart(s, restart, message) }
+		u.setStatus(title(lang.L("{{.App}} {{.Version}} is ready to install", data)), message, container.NewHBox(restart, notes))
+	case errors.Is(canInstall, update.ErrNotInApplications):
+		message.SetText(lang.L("Move {{.App}} to Applications to receive updates.", data))
+		move := widget.NewButton(lang.L("Move now"), nil)
+		move.Importance = widget.HighImportance
+		move.OnTapped = func() { u.move(move, message) }
+		u.setStatus(title(lang.L("{{.App}} {{.Version}} is available", data)), message, container.NewHBox(move, notes))
+	default:
+		if !errors.Is(canInstall, update.ErrNotWritable) {
+			fyne.LogError("can't install updates", canInstall)
+		}
+		message.SetText(lang.L("{{.App}} can't update itself where it's installed. Download the new version to install it.", data))
+		download := widget.NewButton(lang.L("Download"), func() { u.openURL(s.NotesURL) })
+		download.Importance = widget.HighImportance
+		u.setStatus(title(lang.L("{{.App}} {{.Version}} is available", data)), message, container.NewHBox(download))
+	}
+}
+
+// restart installs s and relaunches the app.
+func (u *Updates) restart(s *update.Staged, button *widget.Button, message *widget.Label) {
+	button.Disable()
+	u.mu.Lock()
+	u.ready = nil
+	u.mu.Unlock()
+	go func() {
+		applyErr := u.install.Apply(s)
+		var relaunchErr error
+		if applyErr == nil {
+			relaunchErr = u.install.Relaunch()
+		}
+		fyne.Do(func() {
+			meta := u.app.Metadata()
+			data := map[string]string{"App": meta.Name, "Version": s.Version}
+			switch {
+			case errors.Is(applyErr, update.ErrVerification):
+				fyne.LogError("an update failed verification", applyErr)
+				u.found = ""
+				u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
+			case applyErr != nil:
+				fyne.LogError("failed to install the update", applyErr)
+				message.SetText(lang.L("Couldn't install the update: {{.Error}}", map[string]string{"Error": applyErr.Error()}))
+				u.mu.Lock()
+				u.ready = s
+				u.mu.Unlock()
+				button.Enable()
+			case relaunchErr != nil:
+				fyne.LogError("failed to relaunch", relaunchErr)
+				u.setStatus(wrapped(lang.L("{{.App}} {{.Version}} is installed. Quit and reopen {{.App}} to start using it.", data)))
+			default:
+				u.app.Quit()
+			}
+		})
+	}()
+}
+
+// move copies the app to Applications and relaunches the copy.
+func (u *Updates) move(button *widget.Button, message *widget.Label) {
+	button.Disable()
+	go func() {
+		moved, err := u.install.MoveToApplications()
+		if err == nil {
+			// So the copy checks for updates right after it starts.
+			u.app.Preferences().RemoveValue(lastCheckKey)
+			err = moved.Relaunch()
+		}
+		fyne.Do(func() {
+			if err == nil {
+				u.app.Quit()
+				return
+			}
+			button.Enable()
+			data := map[string]string{"App": u.app.Metadata().Name, "Error": err.Error()}
+			if errors.Is(err, fs.ErrExist) {
+				message.SetText(lang.L("{{.App}} is already in Applications. Quit this copy and open that one.", data))
+				return
+			}
+			fyne.LogError("failed to move the app to Applications", err)
+			message.SetText(lang.L("Couldn't move {{.App}} to Applications: {{.Error}}", data))
+		})
+	}()
+}
+
+func (u *Updates) setStatus(objects ...fyne.CanvasObject) {
+	u.status.Objects = objects
+	u.status.Refresh()
+}
+
+func (u *Updates) openURL(s string) {
+	link, err := url.Parse(s)
+	if err != nil {
+		fyne.LogError("bad URL", err)
+		return
+	}
+	if err := u.app.OpenURL(link); err != nil {
+		fyne.LogError("failed to open "+s, err)
+	}
+}
+
+func title(text string) *widget.Label {
+	return widget.NewLabelWithStyle(text, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+}
+
+func wrapped(text string) *widget.Label {
+	l := widget.NewLabel(text)
+	l.Wrapping = fyne.TextWrapWord
+	return l
+}

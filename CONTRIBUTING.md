@@ -35,9 +35,10 @@ Builds made with `mise run start` never check for updates. To test updating from
 
 1. Package the newer version, e.g. `APP_VERSION=0.0.9 mise run package:macos`.
 2. Run `mise run serve:updates 0.0.9`. It signs the packages in `dist/` with a test key (kept in `dist/updates-test/`) and serves them on 127.0.0.1:8080.
-3. In another terminal, build and run an older release build with the commands it prints. About 10 seconds after launch, it logs `update 0.0.9 staged at …`.
+3. In another terminal, build and run an older release build with the commands it prints. About 10 seconds after launch, Settings opens and shows that 0.0.9 is ready to install (or, for a build that isn't in `/Applications`, offers to move it there).
+4. Click **Restart now**, or quit, to install it.
 
-Automatic checks run at most once a day. To check again sooner, remove `update.lastCheck` from the app's preferences (on macOS, `~/Library/Preferences/fyne/io.github.psrpinto.roger-companion/preferences.json`).
+Automatic checks run at most once a day. To check again sooner, use **Check now** in Settings, or remove `update.lastCheck` from the app's preferences (on macOS, `~/Library/Preferences/fyne/io.github.psrpinto.roger-companion/preferences.json`).
 
 ## Releasing
 
