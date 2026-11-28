@@ -28,7 +28,7 @@ case $status in
   3) rm CHANGELOG.md.tmp; echo "error: no notes under \"## [Unreleased]\" in CHANGELOG.md" >&2; exit 1 ;;
   *) rm -f CHANGELOG.md.tmp; exit "$status" ;;
 esac
-mise run --quiet changelog:notes "$v"
+mise run --quiet release:changelog:notes "$v"
 
 echo
 read -r -p "Commit CHANGELOG.md? [y/N] " answer || answer=

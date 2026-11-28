@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-#MISE description="Package the macOS app (amd64, arm64) into DMGs and update tarballs in dist/"
+#MISE description="Package the macOS app (amd64, arm64) into DMGs and update tarballs in dist/<version>/"
 #MISE skip_if="{{ os() != 'macos' }}"
 #MISE depends=["fyneapp"]
 set -euo pipefail
 
-# Sign with the self-signed "Roger Code Signing" certificate when it's in a
-# keychain (see CONTRIBUTING.md), ad hoc otherwise.
-identity=-
-if security find-identity -p codesigning | grep -q '"Roger Code Signing"'; then
-  identity="Roger Code Signing"
+# Sign with the self-signed "Roger Code Signing" certificate, never ad hoc: an
+# ad-hoc signature pins the exact build, so the app could never update.
+identity="Roger Code Signing"
+if ! security find-identity -p codesigning | grep -q "\"$identity\""; then
+  echo "error: the \"$identity\" certificate isn't in a keychain; run \`mise run release:import-cert\`" >&2
+  exit 1
 fi
 
 # `fyne package --os darwin` always builds a universal binary, so build each
@@ -16,11 +17,13 @@ fi
 # be absolute: a relative path is resolved against --src, not found, and fyne
 # silently falls back to building universal. --release makes it a release
 # build, which reads [Release] from FyneApp.toml and checks for updates.
+src=$PWD
+out="dist/$APP_VERSION"
 for arch in amd64 arm64; do
   rm -rf "dist/macos-$arch"
-  mkdir -p "dist/macos-$arch"
+  mkdir -p "dist/macos-$arch" "$out"
   fyne build --os "darwin/$arch" --release -o "dist/macos-$arch/$APP_NAME"
-  (cd "dist/macos-$arch" && fyne package --os darwin --src ../.. --exe "$PWD/$APP_NAME")
+  (cd "dist/macos-$arch" && fyne package --os darwin --src "$src" --exe "$PWD/$APP_NAME")
   rm "dist/macos-$arch/$APP_NAME"
   # fyne doesn't re-sign the bundle, and the Go linker's signature on the bare
   # executable doesn't cover Info.plist and Resources/, so Gatekeeper would
@@ -28,8 +31,8 @@ for arch in amd64 arm64; do
   codesign --force --options runtime --sign "$identity" "dist/macos-$arch/$APP_NAME.app"
   # Installed copies update from this tarball (Go can't read a DMG). No
   # AppleDouble files: the bundle's signature doesn't cover them.
-  COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/$APP_NAME-$APP_VERSION-macos-$arch.app.tar.gz" -C "dist/macos-$arch" "$APP_NAME.app"
+  COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$out/$APP_NAME-$APP_VERSION-macos-$arch.app.tar.gz" -C "dist/macos-$arch" "$APP_NAME.app"
   ln -s /Applications "dist/macos-$arch/Applications"
-  hdiutil create -volname "$APP_NAME" -srcfolder "dist/macos-$arch" -format UDZO -ov "dist/$APP_NAME-$APP_VERSION-macos-$arch.dmg"
+  hdiutil create -volname "$APP_NAME" -srcfolder "dist/macos-$arch" -format UDZO -ov "$out/$APP_NAME-$APP_VERSION-macos-$arch.dmg"
   rm -rf "dist/macos-$arch"
 done

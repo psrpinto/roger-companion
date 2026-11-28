@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+#MISE description="Build an older release that trusts the test key of release:serve, and run it against that server"
+#USAGE arg "[version]" default="0.0.1" help="Version to build, as X.Y.Z; older than the served one"
+#USAGE flag "--outside-applications" help="On macOS, run it from dist/updates-test and remove the copy in /Applications (to test Move now)"
+set -euo pipefail
+
+keys=dist/updates-test
+url=http://127.0.0.1:8080/release.json
+if [[ ! -f "$keys/test.pub" ]]; then
+  echo "error: no test key in $keys; run \`mise run release:serve <version>\` first" >&2
+  exit 1
+fi
+# A single -X: fyne loses all but the last one.
+export GOFLAGS="-ldflags=-X=main.testPublicKey=$(tail -n 1 "$keys/test.pub")"
+export APP_VERSION="${usage_version#v}"
+
+if [[ "$(uname)" == Darwin ]]; then
+  # The update replaces the whole bundle, so install a packaged app.
+  mise run package:macos
+  arch=$(uname -m | sed 's/x86_64/amd64/')
+  dest=/Applications
+  if [[ "${usage_outside_applications:-false}" == true ]]; then
+    # Move now refuses to replace an app that's already in /Applications.
+    rm -rf "/Applications/$APP_NAME.app"
+    dest=$keys
+  fi
+  rm -rf "${dest:?}/$APP_NAME.app"
+  tar -xzf "dist/$APP_VERSION/$APP_NAME-$APP_VERSION-macos-$arch.app.tar.gz" -C "$dest"
+  exe="$dest/$APP_NAME.app/Contents/MacOS/$APP_NAME"
+else
+  mise run fyneapp
+  fyne build -release -o "$keys/$APP_NAME"
+  exe="$keys/$APP_NAME"
+fi
+
+UPDATE_URL=$url "$exe"

@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #MISE description="Write the signed update manifest (release.json) for a release's packages"
 #USAGE arg "<version>" help="Release version, as X.Y.Z"
-#USAGE arg "[dir]" default="dist" help="Directory holding the packages"
 #USAGE flag "--url <url>" help="Base URL of the packages (default: the release's GitHub download URL)"
 #USAGE flag "--key <file>" help="Sign with this secret key file instead of UPDATE_SIGNING_KEY; its public key must be next to it, with .pub instead of .key"
 #USAGE flag "--allow-missing" help="Leave out platforms that weren't packaged"
@@ -10,7 +9,7 @@ set -euo pipefail
 # Installed copies read release.json to find updates. It lists, per platform,
 # the package that platform updates from, and is signed with minisign.
 v="${usage_version#v}"
-dir="$usage_dir"
+dir="dist/$v"
 download="${usage_url:-https://github.com/$APP_REPO/releases/download/v$v}"
 
 assets='{}'
@@ -35,6 +34,10 @@ for platform in darwin-amd64 darwin-arm64 windows-amd64 windows-arm64 linux-amd6
     --arg sha256 "$(shasum -a 256 "$dir/$file" | cut -d ' ' -f 1)" \
     '.[$platform] = {url: $url, size: $size, sha256: $sha256}' <<< "$assets")
 done
+if [[ "$assets" == '{}' ]]; then
+  echo "error: no $v packages in $dir" >&2
+  exit 1
+fi
 
 jq -n \
   --arg version "$v" \

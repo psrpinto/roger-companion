@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Package the Windows app (amd64, arm64) into dist/ (needs Docker)"
+#MISE description="Package the Windows app (amd64, arm64) into dist/<version>/ (needs Docker)"
 #MISE depends=["fyneapp"]
 set -euo pipefail
 
 # Builds in Docker via fyne-cross, from any host. The images ship an older Go
 # than go.mod requires, so let Go download the pinned toolchain. fyne-cross
-# always writes to ./fyne-cross, so move the archives into dist/.
+# always writes to ./fyne-cross, so move the archives into dist/<version>/.
 fyne-cross windows -arch=amd64,arm64 -env GOTOOLCHAIN=auto
-mkdir -p dist
+mkdir -p "dist/$APP_VERSION"
 for arch in amd64 arm64; do
-  mv "fyne-cross/dist/windows-$arch/$APP_NAME.exe.zip" "dist/$APP_NAME-$APP_VERSION-windows-$arch.zip"
+  mv "fyne-cross/dist/windows-$arch/$APP_NAME.exe.zip" "dist/$APP_VERSION/$APP_NAME-$APP_VERSION-windows-$arch.zip"
 done
 rm -rf fyne-cross

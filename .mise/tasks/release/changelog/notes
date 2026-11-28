@@ -23,6 +23,6 @@ awk -v heading="## [${v:-Unreleased}]" '
     echo "error: no notes under \"## [Unreleased]\" in CHANGELOG.md" >&2
     exit 1
   fi
-  echo "error: CHANGELOG.md has no notes for $v; run \`mise run changelog $v\` to turn the Unreleased notes into them" >&2
+  echo "error: CHANGELOG.md has no notes for $v; run \`mise run release:changelog $v\` to turn the Unreleased notes into them" >&2
   exit 1
 }

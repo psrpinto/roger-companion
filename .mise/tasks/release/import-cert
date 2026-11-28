@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+#MISE description="Import the certificate that signs the macOS app (from fnox.toml) into the login keychain"
+#MISE skip_if="{{ os() != 'macos' }}"
+set -euo pipefail
+
+identity="Roger Code Signing"
+if security find-identity -p codesigning | grep -q "\"$identity\""; then
+  echo "The \"$identity\" certificate is already in a keychain."
+  exit 0
+fi
+
+# The keychain names the key's access entry, which macOS shows when codesign
+# asks to use the key, after the imported file.
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+p12="$dir/$identity.p12"
+fnox get MACOS_CERT_P12_BASE64 | base64 --decode > "$p12"
+password=$(fnox get MACOS_CERT_PASSWORD)
+security import "$p12" -k "$HOME/Library/Keychains/login.keychain-db" -f pkcs12 -P "$password" -T /usr/bin/codesign
+
+if ! security find-identity -p codesigning | grep -q "\"$identity\""; then
+  echo "error: imported, but codesign can't find the \"$identity\" certificate" >&2
+  exit 1
+fi
+echo "Imported the \"$identity\" certificate into the login keychain."
