@@ -4,6 +4,10 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.0.3] - 2026-11-28
+
+If you have Roger 0.0.2 or earlier, download this version yourself once: from then on, Roger updates itself.
+
 ### Added
 - Automatic updates. Roger checks for a new version once a day, downloads it in the background, and installs it when you restart or quit. Updates are verified before they're installed.
 - Settings, from the button in the top bar or the "Settings…" menu item. Updates shows your version and has **Check now** and a switch to turn off automatic checks. About shows the version, build, licence and source.
