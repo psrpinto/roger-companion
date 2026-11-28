@@ -1,7 +1,7 @@
 [vars]
 app_name = "Roger"
 app_id = "io.github.psrpinto.roger-companion"
-app_version = "0.0.0"
+app_version = "{{ env.APP_VERSION | default(value='0.0.0') }}"
 
 [tools]
 go = "1.27.4"
@@ -60,7 +60,7 @@ for arch in amd64 arm64; do
   (cd dist/macos-$arch && fyne package --os darwin --src ../.. --exe "$PWD/{{vars.app_name}}")
   rm "dist/macos-$arch/{{vars.app_name}}"
   ln -s /Applications dist/macos-$arch/Applications
-  hdiutil create -volname "{{vars.app_name}}" -srcfolder dist/macos-$arch -format UDZO -ov "dist/{{vars.app_name}}-macos-$arch.dmg"
+  hdiutil create -volname "{{vars.app_name}}" -srcfolder dist/macos-$arch -format UDZO -ov "dist/{{vars.app_name}}-{{vars.app_version}}-macos-$arch.dmg"
   rm -rf dist/macos-$arch
 done
 '''
@@ -74,8 +74,8 @@ depends = ["fyneapp"]
 run = '''
 fyne-cross windows -arch=amd64,arm64 -env GOTOOLCHAIN=auto
 mkdir -p dist
-mv "fyne-cross/dist/windows-amd64/{{vars.app_name}}.exe.zip" "dist/{{vars.app_name}}-windows-amd64.zip"
-mv "fyne-cross/dist/windows-arm64/{{vars.app_name}}.exe.zip" "dist/{{vars.app_name}}-windows-arm64.zip"
+mv "fyne-cross/dist/windows-amd64/{{vars.app_name}}.exe.zip" "dist/{{vars.app_name}}-{{vars.app_version}}-windows-amd64.zip"
+mv "fyne-cross/dist/windows-arm64/{{vars.app_name}}.exe.zip" "dist/{{vars.app_name}}-{{vars.app_version}}-windows-arm64.zip"
 rm -rf fyne-cross
 '''
 
@@ -85,8 +85,8 @@ depends = ["fyneapp"]
 run = '''
 fyne-cross linux -arch=amd64,arm64 -env GOTOOLCHAIN=auto
 mkdir -p dist
-mv "fyne-cross/dist/linux-amd64/{{vars.app_name}}.tar.xz" "dist/{{vars.app_name}}-linux-amd64.tar.xz"
-mv "fyne-cross/dist/linux-arm64/{{vars.app_name}}.tar.xz" "dist/{{vars.app_name}}-linux-arm64.tar.xz"
+mv "fyne-cross/dist/linux-amd64/{{vars.app_name}}.tar.xz" "dist/{{vars.app_name}}-{{vars.app_version}}-linux-amd64.tar.xz"
+mv "fyne-cross/dist/linux-arm64/{{vars.app_name}}.tar.xz" "dist/{{vars.app_name}}-{{vars.app_version}}-linux-arm64.tar.xz"
 rm -rf fyne-cross
 '''
 
