@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Print the CHANGELOG.md section for a version (the release notes)"
-#USAGE arg "<version>" help="Version, as X.Y.Z"
+#MISE description="Print the CHANGELOG.md notes for a version, or the Unreleased notes (the release notes)"
+#USAGE arg "[version]" help="Version, as X.Y.Z; omit for the Unreleased notes"
 set -euo pipefail
 
-# Prints the lines between "## [<version>]" and the next "## " heading, without
+# Prints the lines between "## [<version>]" (or "## [Unreleased]") and the next "## " heading, without
 # surrounding blank lines or link reference definitions. Fails if the section
 # is missing or empty.
-v="${usage_version#v}"
-awk -v heading="## [$v]" '
+v="${usage_version:-}"
+v="${v#v}"
+awk -v heading="## [${v:-Unreleased}]" '
   /^## / { if (found) exit; if (index($0, heading) == 1) found = 1; next }
   !found || /^\[[^]]*\]: / { next }
   { lines[++n] = $0 }
@@ -18,6 +19,10 @@ awk -v heading="## [$v]" '
     for (i = first; i <= last; i++) print lines[i]
   }
 ' CHANGELOG.md || {
+  if [[ -z "$v" ]]; then
+    echo "error: no notes under \"## [Unreleased]\" in CHANGELOG.md" >&2
+    exit 1
+  fi
   echo "error: CHANGELOG.md has no notes for $v; run \`mise run changelog $v\` to turn the Unreleased notes into them" >&2
   exit 1
 }
