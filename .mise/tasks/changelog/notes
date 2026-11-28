@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Print the CHANGELOG.md section for a version (used as the release notes)"
+#MISE description="Print the CHANGELOG.md section for a version (the release notes)"
 #USAGE arg "<version>" help="Version, as X.Y.Z"
 set -euo pipefail
 
@@ -18,6 +18,6 @@ awk -v heading="## [$v]" '
     for (i = first; i <= last; i++) print lines[i]
   }
 ' CHANGELOG.md || {
-  echo "error: CHANGELOG.md has no notes for $v; add a \"## [$v] - <date>\" section" >&2
+  echo "error: CHANGELOG.md has no notes for $v; run \`mise run changelog $v\` to turn the Unreleased notes into them" >&2
   exit 1
 }

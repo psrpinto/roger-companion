@@ -10,7 +10,7 @@ if ! [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "error: version must be X.Y.Z, got '$usage_version'" >&2
   exit 1
 fi
-mise run --quiet changelog "$v" > /dev/null
+mise run --quiet changelog:notes "$v" > /dev/null
 if [[ "$(git branch --show-current)" != main ]]; then
   echo "error: releases are made from main" >&2
   exit 1
