@@ -19,11 +19,6 @@ Packages are written to `dist/`.
 
 ## Releasing
 
-Push a version tag:
-
-```sh
-git tag v0.1.0
-git push origin v0.1.0
-```
+From an up-to-date, clean `main`, run `mise run release 0.1.0`. It tags the commit as `v0.1.0` and pushes the tag.
 
 The Release workflow runs the same `package` tasks as above, with `APP_VERSION` set from the tag, and publishes a GitHub Release with the packages and a `SHA256SUMS` file. To reproduce a release build locally, run `APP_VERSION=0.1.0 mise run package`.
