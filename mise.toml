@@ -4,6 +4,7 @@
 go = "1.27.4"
 "go:fyne.io/tools/cmd/fyne" = "1.7.5"
 "go:github.com/fyne-io/fyne-cross" = "1.6.3"
+gh = "2.106.0"
 
 [env]
 APP_NAME = "Roger"

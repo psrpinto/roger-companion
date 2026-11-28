@@ -25,4 +25,16 @@ if [[ "$(git rev-parse HEAD)" != "$(git rev-parse origin/main)" ]]; then
 fi
 git tag --annotate "v$v" --message "$APP_NAME $v"
 git push origin "v$v"
-echo "Release workflow started: gh run watch \$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')"
+
+# The run takes a few seconds to appear after the push.
+run_id=
+for _ in $(seq 30); do
+  run_id=$(gh run list --workflow release.yml --branch "v$v" --limit 1 --json databaseId --jq '.[0].databaseId')
+  [[ -n "$run_id" ]] && break
+  sleep 2
+done
+if [[ -z "$run_id" ]]; then
+  echo "error: no Release workflow run found for v$v" >&2
+  exit 1
+fi
+gh run watch "$run_id" --exit-status
