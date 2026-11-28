@@ -19,15 +19,18 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-      # The signing certificate is encrypted in fnox.toml.
+      # The signing certificate is encrypted in fnox.toml. Without it the app
+      # would be signed ad hoc, and installed copies could never update, so a
+      # missing FNOX_AGE_KEY fails the build.
       - id: cert
-        if: env.FNOX_AGE_KEY != ''
         run: |
           fnox ci-redact
-          echo "p12=$(fnox get MACOS_CERT_P12_BASE64)" >> "$GITHUB_OUTPUT"
-          echo "password=$(fnox get MACOS_CERT_PASSWORD)" >> "$GITHUB_OUTPUT"
-      - if: steps.cert.outcome == 'success'
-        uses: apple-actions/import-codesign-certs@v7
+          # Assignments, unlike echo "$(…)", fail the step if fnox fails.
+          p12=$(fnox get MACOS_CERT_P12_BASE64)
+          password=$(fnox get MACOS_CERT_PASSWORD)
+          echo "p12=$p12" >> "$GITHUB_OUTPUT"
+          echo "password=$password" >> "$GITHUB_OUTPUT"
+      - uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ steps.cert.outputs.p12 }}
           p12-password: ${{ steps.cert.outputs.password }}
@@ -70,7 +73,13 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: fnox ci-redact
+      # ci-redact can't mask the signing key because it spans two lines, so
+      # mask its second line, the key itself, too.
+      - run: |
+          fnox ci-redact
+          key=$(fnox get UPDATE_SIGNING_KEY | sed -n 2p)
+          [[ -n "$key" ]]
+          echo "::add-mask::$key"
       - run: mise run release:manifest "$APP_VERSION" dist
       - run: (cd dist && sha256sum * > SHA256SUMS)
       - run: gh release create "$GITHUB_REF_NAME" dist/* --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
