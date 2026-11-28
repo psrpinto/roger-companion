@@ -13,13 +13,26 @@ if [[ ! -f "$keys/test.key" ]]; then
 fi
 mise run release:manifest --url "http://$addr" --key "$keys/test.key" --allow-missing "$v" dist
 
-cat <<MSG
-
-Build an older release build that trusts the test key, and run it:
-  mise run fyneapp
-  GOFLAGS=-ldflags=-X=main.testPublicKey=$(tail -n 1 "$keys/test.pub") fyne build -release -o $keys/app
-  UPDATE_URL=http://$addr/release.json $keys/app
+key=$(tail -n 1 "$keys/test.pub")
+url="http://$addr/release.json"
+echo
+if [[ "$(uname)" == Darwin ]]; then
+  arch=$(uname -m | sed 's/x86_64/amd64/')
+  cat <<MSG
+Package an older version that trusts the test key, install it, and run it:
+  GOFLAGS=-ldflags=-X=main.testPublicKey=$key APP_VERSION=0.0.1 mise run package:macos
+  rm -rf /Applications/$APP_NAME.app && tar -xzf dist/$APP_NAME-0.0.1-macos-$arch.app.tar.gz -C /Applications
+  UPDATE_URL=$url /Applications/$APP_NAME.app/Contents/MacOS/$APP_NAME
 
 MSG
+else
+  cat <<MSG
+Build an older release build that trusts the test key, and run it:
+  APP_VERSION=0.0.1 mise run fyneapp
+  GOFLAGS=-ldflags=-X=main.testPublicKey=$key fyne build -release -o $keys/$APP_NAME
+  UPDATE_URL=$url $keys/$APP_NAME
+
+MSG
+fi
 # Loopback only: a LAN address would make macOS ask for Local Network access.
 miniserve --interfaces 127.0.0.1 --port "${addr#*:}" dist

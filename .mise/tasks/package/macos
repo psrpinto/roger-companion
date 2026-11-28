@@ -14,11 +14,12 @@ fi
 # `fyne package --os darwin` always builds a universal binary, so build each
 # arch with `fyne build` and hand the executable to `fyne package`. --exe must
 # be absolute: a relative path is resolved against --src, not found, and fyne
-# silently falls back to building universal.
+# silently falls back to building universal. --release makes it a release
+# build, which reads [Release] from FyneApp.toml and checks for updates.
 for arch in amd64 arm64; do
   rm -rf "dist/macos-$arch"
   mkdir -p "dist/macos-$arch"
-  fyne build --os "darwin/$arch" -o "dist/macos-$arch/$APP_NAME"
+  fyne build --os "darwin/$arch" --release -o "dist/macos-$arch/$APP_NAME"
   (cd "dist/macos-$arch" && fyne package --os darwin --src ../.. --exe "$PWD/$APP_NAME")
   rm "dist/macos-$arch/$APP_NAME"
   # fyne doesn't re-sign the bundle, and the Go linker's signature on the bare
