@@ -26,7 +26,7 @@ func main() {
 
 	updates := ui.NewUpdates(ctx, a)
 	w := ui.NewWindow(a, updates)
-	updates.OnFound = w.ShowSettings
+	updates.OnAvailable = w.SetUpdateAvailable
 	updates.Start()
 
 	w.ShowAndRun()

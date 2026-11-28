@@ -4,6 +4,12 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+- Roger no longer switches to Settings when it finds an update. A dot on the Settings button shows that one is waiting.
+
+### Fixed
+- An update that Roger can't install by itself (because it isn't in Applications, or can't write where it's installed) is shown again after you reopen Roger, instead of only after the next daily check.
+
 ## [0.0.3] - 2026-11-28
 
 If you have Roger 0.0.2 or earlier, download this version yourself once: from then on, Roger updates itself.

@@ -18,6 +18,8 @@ type Window struct {
 	fyne.Window
 	body           *fyne.Container
 	home, settings fyne.CanvasObject
+	// updateDot marks the settings button while a new version is waiting.
+	updateDot *canvas.Rectangle
 }
 
 // NewWindow creates the main window.
@@ -29,7 +31,13 @@ func NewWindow(a fyne.App, updates *Updates) *Window {
 	wordmark.SizeName = theme.SizeNameHeadingText
 	settingsButton := widget.NewButtonWithIcon("", theme.SettingsIcon(), w.ShowSettings)
 	settingsButton.Importance = widget.LowImportance
-	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settingsButton), widget.NewSeparator())
+	// The dot is transparent rather than hidden: box layouts give hidden
+	// objects no size, and showing one doesn't lay its parents out again.
+	w.updateDot = canvas.NewRectangle(color.Transparent)
+	w.updateDot.SetMinSize(fyne.NewSquareSize(8))
+	w.updateDot.CornerRadius = 4
+	settings := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
+	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settings), widget.NewSeparator())
 
 	w.home = layout.NewSpacer()
 	w.settings = settingsView(a, updates, w.ShowHome)
@@ -55,6 +63,16 @@ func (w *Window) ShowSettings() {
 // ShowHome shows the home view.
 func (w *Window) ShowHome() {
 	w.show(w.home)
+}
+
+// SetUpdateAvailable shows or hides the dot that marks a new version on the
+// settings button.
+func (w *Window) SetUpdateAvailable(available bool) {
+	w.updateDot.FillColor = color.Transparent
+	if available {
+		w.updateDot.FillColor = theme.Color(theme.ColorNamePrimary)
+	}
+	w.updateDot.Refresh()
 }
 
 func (w *Window) show(view fyne.CanvasObject) {

@@ -217,8 +217,8 @@ func TestStageExtractsEachPackageFormat(t *testing.T) {
 				t.Errorf("%s isn't executable: %v", exe, fi.Mode())
 			}
 			entries, _ := os.ReadDir(filepath.Join(dir, "2.0.0"))
-			if len(entries) != 1 {
-				t.Errorf("staging dir holds %d entries, want only the payload", len(entries))
+			if len(entries) != 2 {
+				t.Errorf("staging dir holds %d entries, want only the payload and the manifest", len(entries))
 			}
 		})
 	}
@@ -299,6 +299,40 @@ func TestStageReusesAndReplacesStagedVersions(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 || entries[0].Name() != "2.1.0" {
 		t.Errorf("staging dir holds %v, want only 2.1.0", entries)
+	}
+}
+
+func TestPendingFindsEarlierUpdate(t *testing.T) {
+	k := newTestKey(t)
+	r := newRelease(t)
+	dir := filepath.Join(t.TempDir(), "updates")
+	r.publish(t, k, "2.0.0", "app.zip", zipOf(t, entry{name: "App.exe", body: "exe"}))
+
+	u := &Updater{Checker: checker(r, "1.0.0", k), Dir: dir, AppName: appName}
+	if s := u.Pending(); s != nil {
+		t.Fatalf("pending before any check: %+v", s)
+	}
+	staged := u.CheckAndStage(context.Background()).Staged
+	if staged == nil {
+		t.Fatal("nothing staged")
+	}
+
+	// After a relaunch, without checking again.
+	r.srv.Close()
+	u = &Updater{Checker: checker(r, "1.0.0", k), Dir: dir, AppName: appName}
+	if s := u.Pending(); s == nil || *s != *staged {
+		t.Errorf("got %+v, want %+v", s, staged)
+	}
+
+	// Once that version runs, or it's no longer staged, there's none.
+	u.Checker.Current = "2.0.0"
+	if s := u.Pending(); s != nil {
+		t.Errorf("pending while running it: %+v", s)
+	}
+	u.Checker.Current = "1.0.0"
+	os.RemoveAll(staged.Path)
+	if s := u.Pending(); s != nil {
+		t.Errorf("pending without its package: %+v", s)
 	}
 }
 

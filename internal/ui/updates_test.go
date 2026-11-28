@@ -60,16 +60,16 @@ func staged(version string) update.Result {
 func TestUpdateReadyToInstall(t *testing.T) {
 	install := &fakeInstall{}
 	u := newTestUpdates(t, install)
-	found := 0
-	u.OnFound = func() { found++ }
+	var available []bool
+	u.OnAvailable = func(a bool) { available = append(available, a) }
 
 	u.handle(staged("1.1.0"), false)
 	u.handle(staged("1.1.0"), false)
 	if got := texts(u.status); !strings.Contains(got, "1.1.0 is ready to install") || !strings.Contains(got, "[Restart now]") {
 		t.Errorf("status:\n%s", got)
 	}
-	if found != 1 {
-		t.Errorf("OnFound called %d times, want once per version", found)
+	if fmt.Sprint(available) != "[true]" {
+		t.Errorf("OnAvailable got %v, want [true]", available)
 	}
 
 	u.ApplyPending()
@@ -103,7 +103,7 @@ func TestUpdateThatCantBeInstalled(t *testing.T) {
 func TestUpdateThatFailsVerification(t *testing.T) {
 	install := &fakeInstall{verify: fmt.Errorf("%w: codesign", update.ErrVerification)}
 	u := newTestUpdates(t, install)
-	u.OnFound = func() { t.Error("OnFound called for a rejected update") }
+	u.OnAvailable = func(bool) { t.Error("OnAvailable called for a rejected update") }
 
 	u.handle(staged("1.1.0"), false)
 	if got := texts(u.status); !strings.Contains(got, "failed verification") {
@@ -139,8 +139,13 @@ func TestCheckResults(t *testing.T) {
 func TestNoUpdateClearsReadyOne(t *testing.T) {
 	install := &fakeInstall{}
 	u := newTestUpdates(t, install)
+	var available []bool
+	u.OnAvailable = func(a bool) { available = append(available, a) }
 	u.handle(staged("1.1.0"), false)
 	u.handle(update.Result{}, false)
+	if fmt.Sprint(available) != "[true false]" {
+		t.Errorf("OnAvailable got %v, want [true false]", available)
+	}
 	if got := texts(u.status); got != "" {
 		t.Errorf("status:\n%s", got)
 	}

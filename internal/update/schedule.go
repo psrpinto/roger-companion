@@ -59,6 +59,14 @@ func (u *Updater) CheckAndStage(ctx context.Context) Result {
 	return Result{Staged: s, Err: err}
 }
 
+// Pending returns the update a check staged earlier, e.g. before the app was
+// relaunched, or nil if there's none newer than the running version.
+func (u *Updater) Pending() *Staged {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return findStaged(u.Dir, u.AppName, u.Checker.Current)
+}
+
 // Schedule runs automatic checks.
 type Schedule struct {
 	Now          func() time.Time

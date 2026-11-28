@@ -36,8 +36,9 @@ type installer interface {
 // Updates runs update checks and shows their state in the Updates section of
 // Settings.
 type Updates struct {
-	// OnFound is called when a check finds a new version, to show it.
-	OnFound func()
+	// OnAvailable is called with true when a check finds a new version, and
+	// with false once there's no new version to show.
+	OnAvailable func(bool)
 
 	app     fyne.App
 	ctx     context.Context
@@ -49,7 +50,7 @@ type Updates struct {
 	mu    sync.Mutex
 	ready *update.Staged
 
-	// found is the version shown, so OnFound is called once per version.
+	// found is the new version shown, or "" if there's none.
 	found string
 
 	lastChecked *widget.Label
@@ -117,11 +118,18 @@ func newUpdates(ctx context.Context, app fyne.App, updater *update.Updater, inst
 	return u
 }
 
-// Start runs automatic checks in the background.
+// Start shows the update an earlier check found, if it's still waiting, and
+// runs automatic checks in the background.
 func (u *Updates) Start() {
-	if u.updater != nil {
-		go u.updater.Run(u.ctx, u.schedule())
+	if u.updater == nil {
+		return
 	}
+	go func() {
+		if s := u.updater.Pending(); s != nil {
+			u.handle(update.Result{Staged: s}, false)
+		}
+		u.updater.Run(u.ctx, u.schedule())
+	}()
 }
 
 // ApplyPending installs the update that's ready, if any. Call it once the
@@ -235,18 +243,13 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 	switch {
 	case r.Staged != nil:
 		u.showFound(r.Staged, canInstall)
-		if u.found != r.Staged.Version {
-			u.found = r.Staged.Version
-			if u.OnFound != nil {
-				u.OnFound()
-			}
-		}
+		u.setFound(r.Staged.Version)
 	case errors.Is(r.Err, update.ErrVerification):
 		fyne.LogError("an update failed verification", r.Err)
-		u.found = ""
+		u.setFound("")
 		u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
 	case r.Err == nil:
-		u.found = ""
+		u.setFound("")
 		u.setStatus()
 		if manual {
 			u.result.SetText(lang.L("You're up to date."))
@@ -312,7 +315,7 @@ func (u *Updates) restart(s *update.Staged, button *widget.Button, message *widg
 			switch {
 			case errors.Is(applyErr, update.ErrVerification):
 				fyne.LogError("an update failed verification", applyErr)
-				u.found = ""
+				u.setFound("")
 				u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
 			case applyErr != nil:
 				fyne.LogError("failed to install the update", applyErr)
@@ -356,6 +359,16 @@ func (u *Updates) move(button *widget.Button, message *widget.Label) {
 			message.SetText(lang.L("Couldn't move {{.App}} to Applications: {{.Error}}", data))
 		})
 	}()
+}
+
+// setFound records the new version shown, and calls OnAvailable when
+// whether there's one changes.
+func (u *Updates) setFound(version string) {
+	changed := (u.found == "") != (version == "")
+	u.found = version
+	if changed && u.OnAvailable != nil {
+		u.OnAvailable(version != "")
+	}
 }
 
 func (u *Updates) setStatus(objects ...fyne.CanvasObject) {

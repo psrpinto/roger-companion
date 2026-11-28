@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,21 +31,16 @@ type Staged struct {
 	Path string
 }
 
+// manifestFile is the manifest kept next to a staged update, so a later
+// launch can find the update without checking again.
+const manifestFile = "release.json"
+
 // Stage downloads this platform's package of release m into dir, checks its
 // size and SHA-256 against the manifest, and extracts the executable or app
 // bundle named after appName. dir holds a single staged version: staging one
 // removes the others. A version that's already staged isn't downloaded again.
 func Stage(ctx context.Context, client *http.Client, m *Manifest, dir, appName string) (*Staged, error) {
-	asset, ok := m.Assets[Platform]
-	if !ok {
-		return nil, fmt.Errorf("release %s has no package for %s", m.Version, Platform)
-	}
-	u, err := url.Parse(asset.URL)
-	if err != nil {
-		return nil, fmt.Errorf("package URL: %w", err)
-	}
-	archive := path.Base(u.Path)
-	extract, payload, err := extractor(archive, appName)
+	asset, archive, extract, payload, err := pkg(m, appName)
 	if err != nil {
 		return nil, err
 	}
@@ -52,6 +48,9 @@ func Stage(ctx context.Context, client *http.Client, m *Manifest, dir, appName s
 	final := filepath.Join(dir, m.Version)
 	staged := &Staged{Version: m.Version, NotesURL: m.NotesURL, Path: filepath.Join(final, payload)}
 	if _, err := os.Stat(staged.Path); err == nil {
+		if err := writeManifest(final, m); err != nil {
+			return nil, err
+		}
 		return staged, removeOthers(dir, m.Version)
 	}
 
@@ -77,6 +76,9 @@ func Stage(ctx context.Context, client *http.Client, m *Manifest, dir, appName s
 	if err := os.Remove(archivePath); err != nil {
 		return nil, err
 	}
+	if err := writeManifest(tmp, m); err != nil {
+		return nil, err
+	}
 
 	if err := removeOthers(dir, filepath.Base(tmp)); err != nil {
 		return nil, err
@@ -85,6 +87,58 @@ func Stage(ctx context.Context, client *http.Client, m *Manifest, dir, appName s
 		return nil, err
 	}
 	return staged, nil
+}
+
+// findStaged returns the update a check staged in dir earlier, or nil if
+// there's none newer than current.
+func findStaged(dir, appName, current string) *Staged {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	for _, e := range entries {
+		data, err := os.ReadFile(filepath.Join(dir, e.Name(), manifestFile))
+		if err != nil {
+			continue
+		}
+		m, err := parseManifest(data)
+		if err != nil || m.Version != e.Name() || !newer(m.Version, current) {
+			continue
+		}
+		_, _, _, payload, err := pkg(m, appName)
+		if err != nil {
+			continue
+		}
+		s := &Staged{Version: m.Version, NotesURL: m.NotesURL, Path: filepath.Join(dir, e.Name(), payload)}
+		if _, err := os.Stat(s.Path); err == nil {
+			return s
+		}
+	}
+	return nil
+}
+
+// pkg returns this platform's package in m, its file name, how to extract
+// it, and the name of the executable or app bundle it holds.
+func pkg(m *Manifest, appName string) (asset Asset, archive string, extract func(archive, dir string) error, payload string, err error) {
+	asset, ok := m.Assets[Platform]
+	if !ok {
+		return asset, "", nil, "", fmt.Errorf("release %s has no package for %s", m.Version, Platform)
+	}
+	u, err := url.Parse(asset.URL)
+	if err != nil {
+		return asset, "", nil, "", fmt.Errorf("package URL: %w", err)
+	}
+	archive = path.Base(u.Path)
+	extract, payload, err = extractor(archive, appName)
+	return asset, archive, extract, payload, err
+}
+
+func writeManifest(dir string, m *Manifest) error {
+	data, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, manifestFile), data, 0o644)
 }
 
 // removeOthers removes everything in dir except keep.
