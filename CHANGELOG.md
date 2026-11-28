@@ -4,6 +4,9 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Fixed
+- macOS: Roger.app is no longer reported as "damaged" when opened from a downloaded DMG.
+
 ## [0.0.1] - 2026-11-28
 
 ### Added

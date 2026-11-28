@@ -3,6 +3,22 @@
   <component name="JsonSchemaMappingsProjectConfiguration">
     <state>
       <map>
+        <entry key="fnox">
+          <value>
+            <SchemaInfo>
+              <option name="name" value="fnox" />
+              <option name="relativePathToSchema" value="https://fnox.jdx.dev/schema.json" />
+              <option name="applicationDefined" value="true" />
+              <option name="patterns">
+                <list>
+                  <Item>
+                    <option name="path" value="fnox.toml" />
+                  </Item>
+                </list>
+              </option>
+            </SchemaInfo>
+          </value>
+        </entry>
         <entry key="mise">
           <value>
             <SchemaInfo>
@@ -12,7 +28,7 @@
               <option name="patterns">
                 <list>
                   <Item>
-                    <option name="path" value="mise.toml" />
+                    <option name="path" value=".mise/config.toml" />
                   </Item>
                 </list>
               </option>

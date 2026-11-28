@@ -4,6 +4,13 @@
 #MISE depends=["fyneapp"]
 set -euo pipefail
 
+# Sign with the self-signed "Roger Code Signing" certificate when it's in a
+# keychain (see CONTRIBUTING.md), ad hoc otherwise.
+identity=-
+if security find-identity -p codesigning | grep -q '"Roger Code Signing"'; then
+  identity="Roger Code Signing"
+fi
+
 # `fyne package --os darwin` always builds a universal binary, so build each
 # arch with `fyne build` and hand the executable to `fyne package`. --exe must
 # be absolute: a relative path is resolved against --src, not found, and fyne
@@ -14,6 +21,10 @@ for arch in amd64 arm64; do
   fyne build --os "darwin/$arch" -o "dist/macos-$arch/$APP_NAME"
   (cd "dist/macos-$arch" && fyne package --os darwin --src ../.. --exe "$PWD/$APP_NAME")
   rm "dist/macos-$arch/$APP_NAME"
+  # fyne doesn't re-sign the bundle, and the Go linker's signature on the bare
+  # executable doesn't cover Info.plist and Resources/, so Gatekeeper would
+  # report the downloaded app as "damaged".
+  codesign --force --options runtime --sign "$identity" "dist/macos-$arch/$APP_NAME.app"
   ln -s /Applications "dist/macos-$arch/Applications"
   hdiutil create -volname "$APP_NAME" -srcfolder "dist/macos-$arch" -format UDZO -ov "dist/$APP_NAME-$APP_VERSION-macos-$arch.dmg"
   rm -rf "dist/macos-$arch"

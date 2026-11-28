@@ -13,10 +13,24 @@ jobs:
   macos:
     name: macOS
     runs-on: macos-latest
+    env:
+      FNOX_AGE_KEY: ${{ secrets.FNOX_AGE_KEY }}
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - run: echo "APP_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+      # The signing certificate is encrypted in fnox.toml.
+      - id: cert
+        if: env.FNOX_AGE_KEY != ''
+        run: |
+          fnox ci-redact
+          echo "p12=$(fnox get MACOS_CERT_P12_BASE64)" >> "$GITHUB_OUTPUT"
+          echo "password=$(fnox get MACOS_CERT_PASSWORD)" >> "$GITHUB_OUTPUT"
+      - if: steps.cert.outcome == 'success'
+        uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ steps.cert.outputs.p12 }}
+          p12-password: ${{ steps.cert.outputs.password }}
       - run: mise run package:macos
       - uses: actions/upload-artifact@v7
         with:
