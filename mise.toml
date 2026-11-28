@@ -1,7 +1,28 @@
 [tools]
 go = "1.27.4"
+"go:fyne.io/tools/cmd/fyne" = "1.7.5"
+
+# Apple's linker warns "ignoring duplicate libraries: '-lobjc'" because cmd/go
+# passes -lobjc once per Objective-C cgo package (Fyne has several). Harmless;
+# silence only that warning until https://github.com/golang/go/issues/67799 ships.
+[env]
+CGO_LDFLAGS = "-O2 -g{% if os() == 'macos' %} -Wl,-no_warn_duplicate_libraries{% endif %}"
 
 [tasks.install]
 description = "Install the pinned tools"
 alias = "i"
 run = "mise install"
+
+[tasks.start]
+description = "Run the app"
+alias = "s"
+run = "go run ."
+
+[tasks."package:macos"]
+description = "Package Roger.app (universal) into dist/"
+run = '''
+rm -rf dist/Roger.app
+mkdir -p dist
+cd dist
+fyne package --os darwin --src ..
+'''
