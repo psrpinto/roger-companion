@@ -43,6 +43,17 @@ To test other cases:
 - **Move now:** pass `--outside-applications` to `dev:updates:run-old`.
 - **Automatic check:** it runs at most once a day. Quit the app, run `mise run dev:updates:reset-check`, then relaunch it (or run `dev:updates:run-old` again). It checks about 2 s after it starts. To check straight away instead, click **Check now**.
 
+### Testing permissions
+
+macOS never asks apps started from Terminal for local network access, and asks GoLand rather than the app when you run it from there. To test the permissions wizard, package the app and open it from `/Applications`:
+
+1. `mise run dev:open-packaged` packages the app, replaces `/Applications/Roger.app` with it and opens it.
+2. The wizard shows on the first launch. Click **Continue**, and macOS asks for access.
+
+The packaged app is a release build, so it may download the latest release and install it when you quit. Run `dev:open-packaged` again to get your build back.
+
+To start again, quit the app, run `mise run dev:reset-permissions`, and remove the app from System Settings › Privacy & Security › Local Network (select it, then click −).
+
 ## Releasing
 
 As you make user-facing changes, note them under `## [Unreleased]` in `CHANGELOG.md`. The app shows these notes too, so stick to Markdown it renders: headings, lists, bold, code and links, but no tables or images. Write menu paths with › (Settings › Updates), not →: the app's font lacks →, and its fallback draws the space after it too wide. To release, e.g. 0.1.0:

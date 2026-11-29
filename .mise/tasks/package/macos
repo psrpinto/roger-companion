@@ -25,6 +25,12 @@ for arch in amd64 arm64; do
   fyne build --os "darwin/$arch" --release -o "dist/macos-$arch/$APP_NAME"
   (cd "dist/macos-$arch" && fyne package --os darwin --src "$src" --exe "$PWD/$APP_NAME")
   rm "dist/macos-$arch/$APP_NAME"
+  # fyne's Info.plist can't be customised. It sets macOS 10.11 as the minimum,
+  # though Go 1.27 needs 13 (keep it in step with README's Install section),
+  # and has no text for the Local Network permission alert.
+  plist="dist/macos-$arch/$APP_NAME.app/Contents/Info.plist"
+  plutil -replace LSMinimumSystemVersion -string 13.0 "$plist"
+  plutil -replace NSLocalNetworkUsageDescription -string "$APP_NAME finds your MPC on the local network." "$plist"
   # fyne doesn't re-sign the bundle, and the Go linker's signature on the bare
   # executable doesn't cover Info.plist and Resources/, so Gatekeeper would
   # report the downloaded app as "damaged".

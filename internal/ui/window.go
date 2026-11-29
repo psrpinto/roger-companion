@@ -14,11 +14,13 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/changelog"
+	"github.com/psrpinto/roger-companion/internal/permission"
+	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
-// Window is the main window. It shows the home view, Settings or the
-// release notes.
+// Window is the main window. It shows the home view, Settings, the release
+// notes or the permissions wizard.
 type Window struct {
 	fyne.Window
 	app            fyne.App
@@ -26,9 +28,13 @@ type Window struct {
 	releases       []changelog.Release
 	body           *fyne.Container
 	home, settings fyne.CanvasObject
-	// back leaves the view shown, or is nil on the home view.
-	back     func()
-	backItem *fyne.MenuItem
+	// permissions is the Permissions section of Settings, or nil on systems
+	// that ask for none.
+	permissions *permissions.Status
+	// back leaves the view shown, or is nil on the home view. leave, if not
+	// nil, cleans up after the view shown when another one replaces it.
+	back, leave func()
+	backItem    *fyne.MenuItem
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
 }
@@ -52,8 +58,13 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settingsCorner), widget.NewSeparator())
 
 	w.home = layout.NewSpacer()
-	w.settings = settings.NewView(a, updates, w.ShowHome)
-	w.body = container.NewStack(w.home)
+	var permissionsView fyne.CanvasObject
+	if permission.LocalNetworkNeeded {
+		w.permissions = permissions.NewStatus(a, func() { w.showWizard(w.ShowSettings, w.ShowSettings) })
+		permissionsView = w.permissions.View()
+	}
+	w.settings = settings.NewView(a, updates, permissionsView, w.ShowHome)
+	w.body = container.NewStack()
 
 	minSize := canvas.NewRectangle(color.Transparent)
 	minSize.SetMinSize(fyne.NewSize(640, 480))
@@ -66,7 +77,6 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 	w.Canvas().AddShortcut(settingsItem.Shortcut, func(fyne.Shortcut) { w.ShowSettings() })
 	w.backItem = fyne.NewMenuItem(lang.L("Back"), w.goBack)
 	w.backItem.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyLeftBracket, Modifier: fyne.KeyModifierShortcutDefault}
-	w.backItem.Disabled = true
 	w.Canvas().AddShortcut(w.backItem.Shortcut, func(fyne.Shortcut) { w.goBack() })
 	// Esc only reaches the canvas while no widget has focus.
 	w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
@@ -78,6 +88,12 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 		fyne.NewMenu(lang.L("File"), settingsItem),
 		fyne.NewMenu(lang.L("View"), w.backItem),
 	))
+	// The menu must exist before the first view shows.
+	if permissions.Needed(a) {
+		w.showWizard(w.ShowHome, nil)
+	} else {
+		w.ShowHome()
+	}
 	w.SetMaster()
 	w.Resize(fyne.NewSize(960, 640))
 	return w
@@ -86,6 +102,17 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 // ShowSettings shows the Settings view.
 func (w *Window) ShowSettings() {
 	w.show(w.settings, w.ShowHome)
+	if w.permissions != nil {
+		w.permissions.Refresh()
+	}
+}
+
+// showWizard shows the permissions wizard. done is called when the user
+// finishes or skips it, and back leaves it (nil if it can't be left).
+func (w *Window) showWizard(done, back func()) {
+	wizard := permissions.NewWizard(w.app, done)
+	w.show(wizard.View(), back)
+	w.leave = wizard.Stop
 }
 
 // ShowReleaseNotes shows the release notes. It builds them again each time,
@@ -111,6 +138,10 @@ func (w *Window) SetUpdateAvailable(available bool) {
 
 // show shows view. back leaves it, and is nil for the home view.
 func (w *Window) show(view fyne.CanvasObject, back func()) {
+	if w.leave != nil {
+		w.leave()
+		w.leave = nil
+	}
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
 	w.back = back

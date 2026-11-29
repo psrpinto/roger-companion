@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+#MISE description="Forget the permissions wizard, so the app shows it again when it next starts (macOS)"
+#MISE skip_if="{{ os() != 'macos' }}"
+set -euo pipefail
+
+# Fyne's config root on macOS (fyne.io/fyne/v2/internal/app/config_darwin.go).
+prefs="$HOME/Library/Preferences/fyne/$APP_ID/preferences.json"
+
+if [[ ! -f "$prefs" ]]; then
+  echo "No preferences at $prefs; nothing to reset."
+  exit 0
+fi
+
+# A running app writes its own copy of the preferences back.
+if pgrep -x "$APP_NAME" >/dev/null; then
+  echo "error: $APP_NAME is running; quit it first" >&2
+  exit 1
+fi
+tmp=$(mktemp)
+jq 'del(."permissions.done", ."permissions.localNetwork.requested")' "$prefs" >"$tmp"
+mv "$tmp" "$prefs"
+echo "Reset the permissions wizard in $prefs."
+echo "macOS keeps its own answer: to reset it, remove $APP_NAME from System Settings › Privacy & Security › Local Network."

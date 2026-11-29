@@ -4,6 +4,12 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- On macOS, a short guide on first launch that asks for local network access, which Roger will need to find your MPC. You can skip it and come back to it from Settings › Permissions, which also shows whether access is allowed.
+
+### Changed
+- On macOS, the app now says it needs macOS 13 or later.
+
 ## [0.0.6] - 2026-11-29
 
 ### Added
