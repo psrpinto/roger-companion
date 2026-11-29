@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+#MISE description="Run virtual MPCs on this computer, to test several devices (macOS, needs Docker)"
+#MISE skip_if="{{ os() != 'macos' }}"
+#USAGE arg "[count]" default="3" help="How many virtual MPCs to run, 1 to 9"
+set -euo pipefail
+
+count="$usage_count"
+if ! [[ "$count" =~ ^[1-9]$ ]]; then
+  echo "error: count must be 1 to 9" >&2
+  exit 1
+fi
+
+# Each virtual MPC is a container whose SSH is set up like an MPC's with the
+# Developer Panel on (see .mise/virtual-mpc). Docker Desktop's containers can't
+# reach macOS's mDNS, so dns-sd advertises them from here. The app always
+# connects to port 22, so each one gets its own loopback address, and pf
+# redirects its port 22 to the container's. Docker can't publish port 22 itself:
+# it binds ports below 1024 on every address, whatever address it's given.
+image="$APP_REPO/virtual-mpc"
+docker build -q -t "$image" .mise/virtual-mpc >/dev/null
+
+models=("MPC Live II" "MPC One+" "MPC Key 61" "MPC X SE" "MPC Key 37" "MPC Live III" "MPC One" "MPC X" "MPC Studio")
+# macOS's pf.conf loads the anchors under com.apple/.
+anchor="com.apple/$APP_ID.virtual-mpcs"
+added=()
+pids=()
+pf_token=
+
+cleanup() {
+  trap - EXIT INT TERM
+  echo
+  echo "Stopping the virtual MPCs…"
+  for pid in "${pids[@]+"${pids[@]}"}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  for n in $(seq 1 "$count"); do
+    docker rm -f "virtual-mpc-$n" >/dev/null 2>&1 || true
+  done
+  sudo pfctl -q -a "$anchor" -F all 2>/dev/null || true
+  # Disables pf only if nothing else enabled it.
+  if [[ -n "$pf_token" ]]; then
+    sudo pfctl -q -X "$pf_token" 2>/dev/null || true
+  fi
+  for ip in "${added[@]+"${added[@]}"}"; do
+    sudo ifconfig lo0 -alias "$ip" || true
+  done
+}
+trap cleanup EXIT INT TERM
+
+echo "Adding loopback addresses and redirecting their SSH port, which needs your password."
+rules=""
+for n in $(seq 1 "$count"); do
+  ip="127.0.0.$((n + 1))"
+  if ! ifconfig lo0 | grep -q "inet $ip "; then
+    sudo ifconfig lo0 alias "$ip" up
+    added+=("$ip")
+  fi
+  rules+="rdr pass on lo0 inet proto tcp from any to $ip port 22 -> 127.0.0.1 port $((2200 + n))"$'\n'
+done
+printf '%s' "$rules" | sudo pfctl -q -a "$anchor" -f -
+pf_token=$(sudo pfctl -E 2>&1 | sed -n 's/^Token : //p')
+
+echo
+for n in $(seq 1 "$count"); do
+  ip="127.0.0.$((n + 1))"
+  name="virtual-mpc-$n"
+  model="${models[n - 1]}"
+  serial=$(printf 'VIRT%06d' "$n")
+  # Like an MPC's instance name: <MAC>-<index>-<MODEL>--<SERIAL>. The MAC is a
+  # locally administered one.
+  instance=$(printf '02-00-00-00-00-%02X-0001-%s--%s' "$n" "${model// /-}" "$serial")
+
+  # Not --rm: turning a virtual MPC off stops its container, and on starts it again.
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  # On loopback only, where pf sends $ip's port 22.
+  docker run -d --init --name "$name" --hostname "$name" -p "127.0.0.1:$((2200 + n)):22" "$image" >/dev/null
+
+  dns-sd -P "$instance" _inmusic-device._tcp local 51000 "$name.local" "$ip" \
+    "device-name=$model  $serial" \
+    "device-instance-guid=$(printf '%032X' "$n")" \
+    "device-product-guid=01020304E8090000534D0000DECAFBAD" >/dev/null &
+  pids+=("$!")
+
+  echo "$n: $model ($name.local, $ip)"
+done
+
+cat <<MSG
+
+Their Developer Panel is on. To change that, from another terminal:
+
+  mise run dev:virtual-mpcs:set <n> off    the Developer Panel is off: SSH refuses connections
+  mise run dev:virtual-mpcs:set <n> keys   SSH accepts only keys, as when someone locked it down
+  mise run dev:virtual-mpcs:set <n> hang   the MPC stops answering, as when it loses power
+  mise run dev:virtual-mpcs:set <n> on     back to the Developer Panel's defaults
+
+Press Ctrl-C to stop them.
+MSG
+wait

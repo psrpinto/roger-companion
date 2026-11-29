@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+#MISE description="Change the state of a virtual MPC run by dev:virtual-mpcs"
+#USAGE arg "<device>" help="The virtual MPC's number"
+#USAGE arg "<state>" help="on: the Developer Panel's defaults; off: SSH refuses connections; keys: SSH accepts only keys; hang: the MPC stops answering" {
+#USAGE   choices "on" "off" "keys" "hang"
+#USAGE }
+set -euo pipefail
+
+name="virtual-mpc-$usage_device"
+if ! status=$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null); then
+  echo "error: no $name; run \`mise run dev:virtual-mpcs\` first" >&2
+  exit 1
+fi
+
+# Brings the container back to running, with sshd running.
+wake() {
+  case "$status" in
+    paused) docker unpause "$name" >/dev/null ;;
+    exited | created) docker start "$name" >/dev/null ;;
+  esac
+}
+
+# Docker's port forwarding accepts connections even when nothing listens in the
+# container, so off stops the container rather than sshd: only then are
+# connections refused, as on an MPC. A container that was just started may not
+# run sshd yet, and then reads the new config when it does.
+config=/data/ssh/sshd_config.d/allow-access.conf
+case "$usage_state" in
+  on)
+    wake
+    docker exec "$name" sh -c "cp /usr/share/virtual-mpc/allow-access.conf $config && { kill -HUP \$(cat /run/sshd.pid) 2>/dev/null || true; }"
+    ;;
+  off)
+    [[ "$status" == paused ]] && docker unpause "$name" >/dev/null
+    docker stop -t 1 "$name" >/dev/null
+    ;;
+  keys)
+    wake
+    # How inMusic documents locking SSH down: empty allow-access.conf.
+    docker exec "$name" sh -c ": >$config && { kill -HUP \$(cat /run/sshd.pid) 2>/dev/null || true; }"
+    ;;
+  hang)
+    wake
+    docker pause "$name" >/dev/null
+    ;;
+esac
+echo "$name: $usage_state"

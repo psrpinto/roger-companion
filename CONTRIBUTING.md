@@ -54,6 +54,17 @@ The packaged app is a release build, so it may download the latest release and i
 
 To start again, quit the app, run `mise run dev:reset-permissions`, and remove the app from System Settings › Privacy & Security › Local Network (select it, then click −).
 
+### Testing several devices
+
+On macOS, with Docker running, `mise run dev:virtual-mpcs` runs virtual MPCs (3 by default, up to 9) that the app finds and pairs like real ones. It asks for your password. Press Ctrl-C to stop them.
+
+To change one's state, from another terminal, run `mise run dev:virtual-mpcs:set <n> <state>`:
+
+- `off`: the Developer Panel is off.
+- `keys`: SSH accepts only keys.
+- `hang`: the MPC stops answering, as when it loses power.
+- `on`: the Developer Panel is on (the default).
+
 ## Releasing
 
 As you make user-facing changes, note them under `## [Unreleased]` in `CHANGELOG.md`. The app shows these notes too, so stick to Markdown it renders: headings, lists, bold, code and links, but no tables or images. Write menu paths with › (Settings › Updates), not →: the app's font lacks →, and its fallback draws the space after it too wide. To release, e.g. 0.1.0:

@@ -1,0 +1,8 @@
+# The MPC's /etc/ssh/sshd_config. Alpine's sftp-server lives elsewhere.
+Include /etc/ssh/sshd_config.d/*.conf
+AuthorizedKeysFile .ssh/authorized_keys
+KbdInteractiveAuthentication no
+Compression no
+ClientAliveInterval 15
+ClientAliveCountMax 4
+Subsystem sftp /usr/lib/ssh/sftp-server
