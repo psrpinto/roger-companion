@@ -26,7 +26,6 @@ func TestPair(t *testing.T) {
 	assertOthers(t, s, live, xse)
 
 	// The Pair button pairs, and the first device paired is active.
-	// The other devices show once the app may reach the network.
 	test.Tap(findButton(t, s.othersBox, lang.L("Pair")))
 	assertPaired(t, s, live)
 	assertOthers(t, s, xse)
@@ -37,8 +36,7 @@ func TestPair(t *testing.T) {
 	assertPaired(t, s, live, xse)
 	assertActive(t, s, live.ID)
 
-	// The paired devices show without local network access.
-	test.Tap(findButton(t, s.View(), lang.L("Make active")))
+	test.Tap(findButton(t, s.content, lang.L("Make active")))
 	assertActive(t, s, xse.ID)
 
 	// Restarted, it remembers them, listed while they're off.

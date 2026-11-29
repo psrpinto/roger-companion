@@ -8,6 +8,7 @@
     "{{.App}} is already in Applications. Quit this copy and open that one.": "{{.App}} is already in Applications. Quit this copy and open that one.",
     "About": "About",
     "Active": "Active",
+    "Allow local network access": "Allow local network access",
     "Allowed": "Allowed",
     "An update failed verification and was discarded.": "An update failed verification and was discarded.",
     "Automatically check for updates": "Automatically check for updates",

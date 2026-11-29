@@ -12,6 +12,8 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/permission"
@@ -52,28 +54,15 @@ func (g *Gate) View() fyne.CanvasObject {
 	return g.body
 }
 
-// Start shows content if the app has access, and otherwise the first step
-// that applies.
+// Start shows the intro if the user hasn't asked for access yet, and
+// otherwise content at once. Content reaching the network is the check: it
+// calls Denied if the system refuses, which macOS does at once.
 func (g *Gate) Start() {
-	switch {
-	case !permission.LocalNetworkNeeded:
-		g.allow()
-	case !g.app.Preferences().Bool(requestedKey):
+	if permission.LocalNetworkNeeded && !g.app.Preferences().Bool(requestedKey) {
 		g.showIntro()
-	default:
-		go func() {
-			ok, err := permission.CheckLocalNetwork(g.ctx)
-			fyne.Do(func() {
-				// An error other than a refusal says nothing about access, so
-				// content shows, with its own errors.
-				if ok || err != nil {
-					g.allow()
-				} else {
-					g.wait(false)
-				}
-			})
-		}()
+		return
 	}
+	g.allow()
 }
 
 // Denied shows the steps again after the system refused content's access.
@@ -95,7 +84,7 @@ func (g *Gate) showIntro() {
 	cont.Importance = widget.HighImportance
 	g.showStep(
 		paragraph(lang.L("To connect to your MPC, {{.App}} needs access to your local network. macOS will ask you to allow it.", map[string]string{"App": g.app.Metadata().Name})),
-		container.NewHBox(cont),
+		container.NewHBox(layout.NewSpacer(), cont),
 	)
 }
 
@@ -172,12 +161,14 @@ func (g *Gate) openSettings() {
 	}
 }
 
-// showStep shows a step at a width that suits reading.
+// showStep shows a step under the heading, at a width that suits reading.
 func (g *Gate) showStep(content ...fyne.CanvasObject) {
+	title := widget.NewLabelWithStyle(lang.L("Allow local network access"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title.SizeName = theme.SizeNameSubHeadingText
 	width := canvas.NewRectangle(color.Transparent)
 	width.SetMinSize(fyne.NewSize(440, 0))
-	column := container.NewVBox(content...)
-	g.body.Objects = []fyne.CanvasObject{container.NewHBox(container.NewStack(width, column))}
+	column := container.NewVBox(append([]fyne.CanvasObject{title}, content...)...)
+	g.body.Objects = []fyne.CanvasObject{container.NewCenter(container.NewStack(width, column))}
 	g.body.Refresh()
 }
 

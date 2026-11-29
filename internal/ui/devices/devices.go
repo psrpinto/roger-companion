@@ -28,16 +28,17 @@ const (
 	activeKey = "devices.active"
 )
 
-// Screen lists the paired MPCs, and the others it finds on the network once
+// Screen lists the paired MPCs and the others it finds on the network, once
 // the app may reach it.
 type Screen struct {
 	ctx    context.Context
 	prefs  fyne.Preferences
 	start  sync.Once
 	search sync.Once
-	// gate shows the other devices once the app may reach the local network,
-	// and until then the steps to allow it. The paired ones need no access.
-	gate *permissions.Gate
+	// gate shows content once the app may reach the local network, and until
+	// then the steps to allow it.
+	gate    *permissions.Gate
+	content fyne.CanvasObject
 
 	// The rest is only used on the UI goroutine.
 	found []discovery.Device
@@ -47,7 +48,6 @@ type Screen struct {
 	// status says what the search is doing while it lists no other devices.
 	status               *widget.Label
 	pairedBox, othersBox *fyne.Container
-	view                 fyne.CanvasObject
 }
 
 // New returns the screen. Searches stop when ctx is done.
@@ -59,22 +59,22 @@ func New(ctx context.Context, a fyne.App) *Screen {
 		pairedBox: container.NewVBox(),
 		othersBox: container.NewVBox(),
 	}
-	s.gate = permissions.NewGate(ctx, a, s.othersBox, s.startSearch)
 	if data := s.prefs.String(pairedKey); data != "" {
 		if err := json.Unmarshal([]byte(data), &s.paired); err != nil {
 			fyne.LogError("failed to read the paired devices", err)
 		}
 	}
 	s.active = s.prefs.String(activeKey)
-	body := container.NewVBox(heading(lang.L("My devices")), s.pairedBox, heading(lang.L("Other devices")), s.gate.View())
-	s.view = container.NewVScroll(container.NewPadded(body))
+	body := container.NewVBox(heading(lang.L("My devices")), s.pairedBox, heading(lang.L("Other devices")), s.othersBox)
+	s.content = container.NewVScroll(container.NewPadded(body))
+	s.gate = permissions.NewGate(ctx, a, s.content, s.startSearch)
 	s.render()
 	return s
 }
 
 // View returns the screen's view.
 func (s *Screen) View() fyne.CanvasObject {
-	return s.view
+	return s.gate.View()
 }
 
 // Start checks for local network access, which starts the search once the app
