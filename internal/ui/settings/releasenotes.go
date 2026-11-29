@@ -49,7 +49,9 @@ func NewReleaseNotes(current string, installed []changelog.Release, updates *Upd
 
 // releaseBlock shows a release's version, date, status and notes.
 func releaseBlock(r changelog.Release, status string, importance widget.Importance) fyne.CanvasObject {
-	heading := container.NewHBox(title(r.Version))
+	version := title(r.Version)
+	version.Importance = widget.HighImportance
+	heading := container.NewHBox(version)
 	if d, err := time.Parse(time.DateOnly, r.Date); err == nil {
 		heading.Add(widget.NewLabel(d.Format("2 Jan 2006")))
 	}

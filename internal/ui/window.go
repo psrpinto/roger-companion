@@ -40,6 +40,7 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 
 	wordmark := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	wordmark.SizeName = theme.SizeNameHeadingText
+	wordmark.Importance = widget.HighImportance
 	settingsButton := widget.NewButtonWithIcon("", theme.SettingsIcon(), w.ShowSettings)
 	settingsButton.Importance = widget.LowImportance
 	// The dot is transparent rather than hidden: box layouts give hidden

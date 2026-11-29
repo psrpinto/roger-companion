@@ -22,19 +22,35 @@ func NewView(a fyne.App, updates *Updates, back func()) fyne.CanvasObject {
 		{lang.L("About"), theme.InfoIcon(), aboutView(a)},
 	}
 	content := container.NewStack()
+	selected := widget.ListItemID(-1)
 	nav := widget.NewList(
 		func() int { return len(sections) },
 		func() fyne.CanvasObject {
-			return container.NewHBox(widget.NewIcon(nil), widget.NewLabel(""))
+			// Inset the row so the icon isn't at the edge of the highlight.
+			inset := layout.NewCustomPaddedLayout(0, 0, theme.Padding(), 0)
+			return container.New(inset, container.NewHBox(widget.NewIcon(nil), widget.NewLabel("")))
 		},
 		func(i widget.ListItemID, row fyne.CanvasObject) {
-			objects := row.(*fyne.Container).Objects
-			objects[0].(*widget.Icon).SetResource(sections[i].icon)
-			objects[1].(*widget.Label).SetText(sections[i].name)
+			objects := row.(*fyne.Container).Objects[0].(*fyne.Container).Objects
+			icon, label := objects[0].(*widget.Icon), objects[1].(*widget.Label)
+			// The selected section is drawn in bold, in the accent.
+			label.TextStyle.Bold = i == selected
+			if i == selected {
+				icon.SetResource(theme.NewPrimaryThemedResource(sections[i].icon))
+				label.Importance = widget.HighImportance
+			} else {
+				icon.SetResource(sections[i].icon)
+				label.Importance = widget.MediumImportance
+			}
+			label.SetText(sections[i].name)
 		},
 	)
 	nav.HideSeparators = true
 	nav.OnSelected = func(i widget.ListItemID) {
+		previous := selected
+		selected = i
+		nav.RefreshItem(previous)
+		nav.RefreshItem(i)
 		content.Objects = []fyne.CanvasObject{container.NewVScroll(container.NewPadded(sections[i].view))}
 		content.Refresh()
 	}
@@ -42,7 +58,7 @@ func NewView(a fyne.App, updates *Updates, back func()) fyne.CanvasObject {
 
 	width := canvas.NewRectangle(color.Transparent)
 	width.SetMinSize(fyne.NewSize(180, 0))
-	sidebar := container.NewBorder(nil, nil, nil, widget.NewSeparator(), container.NewStack(width, nav))
+	sidebar := container.NewBorder(nil, nil, nil, widget.NewSeparator(), container.NewStack(width, container.New(layout.NewCustomPaddedLayout(0, 0, theme.Padding(), theme.Padding()), nav)))
 	return container.NewBorder(viewHeader(lang.L("Settings"), back), nil, sidebar, nil, content)
 }
 

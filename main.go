@@ -10,6 +10,7 @@ import (
 
 	"github.com/psrpinto/roger-companion/internal/ui"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
+	apptheme "github.com/psrpinto/roger-companion/internal/ui/theme"
 )
 
 //go:embed translations/*.json
@@ -20,6 +21,7 @@ var changes string
 
 func main() {
 	a := app.New()
+	a.Settings().SetTheme(apptheme.New())
 
 	if err := lang.AddTranslationsFS(translationsFS, "translations"); err != nil {
 		fyne.LogError("failed to load translations", err)
