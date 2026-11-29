@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+#MISE description="Package the app, install it in /Applications and open it as a user would (macOS)"
+#MISE skip_if="{{ os() != 'macos' }}"
+#MISE depends=["package:macos"]
+set -euo pipefail
+
+# Replacing a running app's bundle would leave the old one running.
+if pgrep -x "$APP_NAME" >/dev/null; then
+  echo "error: $APP_NAME is running; quit it first" >&2
+  exit 1
+fi
+arch=$(uname -m | sed 's/x86_64/amd64/')
+rm -rf "/Applications/$APP_NAME.app"
+tar -xzf "dist/$APP_VERSION/$APP_NAME-macos-$arch.app.tar.gz" -C /Applications
+# Through LaunchServices, not as a child of this shell: macOS never asks
+# programs started from Terminal for local network access.
+open "/Applications/$APP_NAME.app"
