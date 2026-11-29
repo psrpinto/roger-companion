@@ -64,7 +64,7 @@ func TestPalettesDefineEveryColor(t *testing.T) {
 
 // TestTextContrast checks that text reaches 4.5:1 (WCAG AA) wherever the
 // app draws it, including the accent on the selection, as in the Settings
-// sidebar.
+// sidebar, and success states on the device cards (input background).
 func TestTextContrast(t *testing.T) {
 	pairs := []struct{ text, background fyne.ThemeColorName }{
 		{fynetheme.ColorNameForeground, fynetheme.ColorNameBackground},
@@ -73,6 +73,8 @@ func TestTextContrast(t *testing.T) {
 		{fynetheme.ColorNamePrimary, fynetheme.ColorNameBackground},
 		{fynetheme.ColorNamePrimary, fynetheme.ColorNameSelection},
 		{fynetheme.ColorNameHyperlink, fynetheme.ColorNameBackground},
+		{fynetheme.ColorNameSuccess, fynetheme.ColorNameBackground},
+		{fynetheme.ColorNameSuccess, fynetheme.ColorNameInputBackground},
 	}
 	for variant, palette := range palettes {
 		for _, p := range pairs {

@@ -93,7 +93,7 @@ var light = map[fyne.ThemeColorName]color.Color{
 	fynetheme.ColorNameSelection:                 color.NRGBA{A: 0x12},
 	fynetheme.ColorNameSeparator:                 rgb(0xe1, 0xe2, 0xe5),
 	fynetheme.ColorNameShadow:                    color.NRGBA{A: 0x33},
-	fynetheme.ColorNameSuccess:                   rgb(0x23, 0x86, 0x4f),
+	fynetheme.ColorNameSuccess:                   rgb(0x1f, 0x7a, 0x48),
 	fynetheme.ColorNameWarning:                   rgb(0xa8, 0x67, 0x0a),
 }
 

@@ -45,6 +45,7 @@ func (s *Status) Refresh() {
 		s.show(lang.L("Not set up"), true)
 		return
 	}
+	s.state.Importance = widget.MediumImportance
 	s.state.SetText(lang.L("Checking…"))
 	go func() {
 		ok, err := permission.CheckLocalNetwork(s.ctx)
@@ -54,6 +55,8 @@ func (s *Status) Refresh() {
 				s.show(lang.L("Couldn't reach the local network: {{.Error}}", map[string]any{"Error": err}), false)
 			case ok:
 				s.show(lang.L("Allowed"), false)
+				s.state.Importance = widget.SuccessImportance
+				s.state.Refresh()
 			default:
 				s.show(lang.L("Not allowed"), true)
 			}
@@ -63,6 +66,7 @@ func (s *Status) Refresh() {
 
 // show shows state, and the Set up button if setUp is true.
 func (s *Status) show(state string, setUp bool) {
+	s.state.Importance = widget.MediumImportance
 	s.state.SetText(state)
 	if setUp {
 		s.setUp.Show()

@@ -212,7 +212,7 @@ func (u *Updates) showLastCheck() {
 
 func (u *Updates) checkNow() {
 	u.check.Disable()
-	u.result.SetText(lang.L("Checking…"))
+	u.setResult(lang.L("Checking…"), widget.MediumImportance)
 	go func() {
 		r := u.updater.CheckNow(u.ctx, u.schedule())
 		if u.ctx.Err() == nil {
@@ -252,7 +252,7 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 	u.showLastCheck()
 	if manual {
 		u.check.Enable()
-		u.result.SetText("")
+		u.setResult("", widget.MediumImportance)
 	}
 	switch {
 	case r.Staged != nil:
@@ -266,16 +266,16 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 		u.setWaiting(nil, false)
 		u.setStatus()
 		if manual {
-			u.result.SetText(lang.L("You're up to date."))
+			u.setResult(lang.L("You're up to date."), widget.SuccessImportance)
 		}
 	case errors.Is(r.Err, update.ErrNoInfo):
 		if manual {
-			u.result.SetText(lang.L("No update information is available."))
+			u.setResult(lang.L("No update information is available."), widget.MediumImportance)
 		}
 	default:
 		if manual {
 			fyne.LogError("update check failed", r.Err)
-			u.result.SetText(lang.L("Couldn't check for updates: {{.Error}}", map[string]string{"Error": r.Err.Error()}))
+			u.setResult(lang.L("Couldn't check for updates: {{.Error}}", map[string]string{"Error": r.Err.Error()}), widget.MediumImportance)
 		}
 	}
 }
@@ -388,6 +388,12 @@ func (u *Updates) setWaiting(s *update.Staged, ready bool) {
 // whether it can be installed. Call it on the UI goroutine.
 func (u *Updates) Waiting() (s *update.Staged, ready bool) {
 	return u.waiting, u.waitingReady
+}
+
+// setResult shows the outcome of a check, in importance's colour.
+func (u *Updates) setResult(text string, importance widget.Importance) {
+	u.result.Importance = importance
+	u.result.SetText(text)
 }
 
 func (u *Updates) setStatus(objects ...fyne.CanvasObject) {
