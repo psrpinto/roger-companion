@@ -9,14 +9,13 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/changelog"
-	"github.com/psrpinto/roger-companion/internal/ui/view"
 )
 
 // NewReleaseNotes returns a view of the release notes, newest first: those of the update
 // that's waiting, if any, then those of the installed version and earlier
 // ones. current is the installed version, and installed the changelog
 // built into the app.
-func NewReleaseNotes(current string, installed []changelog.Release, updates *Updates, back func()) fyne.CanvasObject {
+func NewReleaseNotes(current string, installed []changelog.Release, updates *Updates) fyne.CanvasObject {
 	var blocks []fyne.CanvasObject
 	if s, ready := updates.Waiting(); s != nil {
 		status := lang.L("Available")
@@ -45,7 +44,7 @@ func NewReleaseNotes(current string, installed []changelog.Release, updates *Upd
 		}
 		list.Add(b)
 	}
-	return container.NewBorder(view.Header(lang.L("Release notes"), back), nil, nil, nil, container.NewVScroll(list))
+	return container.NewVScroll(list)
 }
 
 // releaseBlock shows a release's version, date, status and notes.

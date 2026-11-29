@@ -19,7 +19,6 @@ import (
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
-	"github.com/psrpinto/roger-companion/internal/ui/view"
 )
 
 // Window is the main window. It shows the home view, the devices (once the
@@ -41,6 +40,11 @@ type Window struct {
 	// back leaves the view shown, or is nil on the home view.
 	back     func()
 	backItem *fyne.MenuItem
+	// title is the back button and the view's name, shown instead of the
+	// wordmark on every view but home. bar is laid out again when they swap.
+	bar, title *fyne.Container
+	titleName  *widget.Label
+	wordmark   *widget.Label
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
 }
@@ -51,9 +55,9 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	name := a.Metadata().Name
 	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
 
-	wordmark := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	wordmark.SizeName = theme.SizeNameHeadingText
-	wordmark.Importance = widget.HighImportance
+	w.wordmark = widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	w.wordmark.SizeName = theme.SizeNameHeadingText
+	w.wordmark.Importance = widget.HighImportance
 	settingsButton := widget.NewButtonWithIcon("", theme.SettingsIcon(), w.ShowSettings)
 	settingsButton.Importance = widget.LowImportance
 	// The dot is transparent rather than hidden: box layouts give hidden
@@ -64,18 +68,27 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	settingsCorner := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
 	devicesButton := widget.NewButtonWithIcon("", theme.ComputerIcon(), w.ShowDevices)
 	devicesButton.Importance = widget.LowImportance
-	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, container.NewHBox(devicesButton, settingsCorner)), widget.NewSeparator())
+	backButton := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), w.goBack)
+	backButton.Importance = widget.LowImportance
+	w.titleName = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	w.titleName.SizeName = theme.SizeNameHeadingText
+	// The button centres its icon in the bar, but the heading's glyphs sit
+	// below the middle of their line, so the arrow is moved down to them.
+	lowered := layout.NewCustomPaddedLayout(theme.Padding(), 0, 0, 0)
+	w.title = container.NewHBox(container.New(lowered, backButton), w.titleName)
+	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(devicesButton, settingsCorner))
+	top := container.NewVBox(w.bar, widget.NewSeparator())
 
 	list := devices.New(ctx, func() { w.gate.Denied() })
 	w.gate = permissions.NewGate(ctx, a, list.View(), list.Start)
-	w.devices = container.NewBorder(view.Header(lang.L("Devices"), w.ShowHome), nil, nil, nil, w.gate.View())
+	w.devices = w.gate.View()
 	w.home = container.NewStack()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)
 		permissionsView = w.permissions.View()
 	}
-	w.settings = settings.NewView(a, updates, permissionsView, w.ShowHome)
+	w.settings = settings.NewView(a, updates, permissionsView)
 	w.body = container.NewStack()
 
 	minSize := canvas.NewRectangle(color.Transparent)
@@ -108,7 +121,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 
 // ShowSettings shows the Settings view.
 func (w *Window) ShowSettings() {
-	w.show(w.settings, w.ShowHome)
+	w.show(w.settings, lang.L("Settings"), w.ShowHome)
 	if w.permissions != nil {
 		w.permissions.Refresh()
 	}
@@ -117,13 +130,13 @@ func (w *Window) ShowSettings() {
 // ShowReleaseNotes shows the release notes. It builds them again each time,
 // so they include an update found since.
 func (w *Window) ShowReleaseNotes() {
-	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings), w.ShowSettings)
+	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates), lang.L("Release notes"), w.ShowSettings)
 }
 
 // ShowDevices shows the devices. The first time, it checks for local network
 // access, which starts the search once the app has it.
 func (w *Window) ShowDevices() {
-	w.show(w.devices, w.ShowHome)
+	w.show(w.devices, lang.L("Devices"), w.ShowHome)
 	if !w.devicesShown {
 		w.devicesShown = true
 		w.gate.Start()
@@ -132,7 +145,7 @@ func (w *Window) ShowDevices() {
 
 // ShowHome shows the home view.
 func (w *Window) ShowHome() {
-	w.show(w.home, nil)
+	w.show(w.home, "", nil)
 }
 
 // SetUpdateAvailable shows or hides the dot that marks a new version on the
@@ -145,10 +158,20 @@ func (w *Window) SetUpdateAvailable(available bool) {
 	w.updateDot.Refresh()
 }
 
-// show shows view. back leaves it, and is nil for the home view.
-func (w *Window) show(view fyne.CanvasObject, back func()) {
+// show shows view, named name in the top bar. back leaves it, and is nil for
+// the home view, which shows the wordmark instead.
+func (w *Window) show(view fyne.CanvasObject, name string, back func()) {
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
+	w.titleName.SetText(name)
+	if back == nil {
+		w.title.Hide()
+		w.wordmark.Show()
+	} else {
+		w.wordmark.Hide()
+		w.title.Show()
+	}
+	w.bar.Refresh()
 	w.back = back
 	w.backItem.Disabled = back == nil
 	w.MainMenu().Refresh()
