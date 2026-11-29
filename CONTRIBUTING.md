@@ -47,7 +47,7 @@ To test other cases:
 
 macOS never asks apps started from Terminal for local network access, and asks GoLand rather than the app when you run it from there. To test the permissions wizard, package the app and open it from `/Applications`:
 
-1. `mise run dev:open-packaged` packages the app, replaces `/Applications/Roger.app` with it and opens it.
+1. `mise run dev:open-packaged` packages the arm64 app, replaces `/Applications/Roger.app` with it and opens it.
 2. The wizard shows on the first launch. Click **Continue**, and macOS asks for access.
 
 The packaged app is a release build, so it may download the latest release and install it when you quit. Run `dev:open-packaged` again to get your build back.

@@ -2,6 +2,7 @@
 #MISE description="Package the macOS app (amd64, arm64) into DMGs and update tarballs in dist/<version>/"
 #MISE skip_if="{{ os() != 'macos' }}"
 #MISE depends=["fyneapp"]
+#USAGE flag "--arch <arch>" help="Package only this arch (default: amd64 and arm64)" { choices "amd64" "arm64"; }
 set -euo pipefail
 
 # Sign with the self-signed "Roger Code Signing" certificate, never ad hoc: an
@@ -19,7 +20,7 @@ fi
 # build, which reads [Release] from FyneApp.toml and checks for updates.
 src=$PWD
 out="dist/$APP_VERSION"
-for arch in amd64 arm64; do
+for arch in ${usage_arch:-amd64 arm64}; do
   rm -rf "dist/macos-$arch"
   mkdir -p "dist/macos-$arch" "$out"
   fyne build --os "darwin/$arch" --release -o "dist/macos-$arch/$APP_NAME"
