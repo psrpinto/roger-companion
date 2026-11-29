@@ -6,7 +6,7 @@
     "{{.App}} {{.Version}}": "{{.App}} {{.Version}}",
     "{{.App}} can't update itself where it's installed. Download the new version to install it.": "{{.App}} can't update itself where it's installed. Download the new version to install it.",
     "{{.App}} is already in Applications. Quit this copy and open that one.": "{{.App}} is already in Applications. Quit this copy and open that one.",
-    "{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} is paired as soon as {{.App}} can connect.": "{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} is paired as soon as {{.App}} can connect.",
+    "{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.": "{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.",
     "{{.Name}} only accepts SSH keys, which {{.App}} can't use yet.": "{{.Name}} only accepts SSH keys, which {{.App}} can't use yet.",
     "About": "About",
     "Allow local network access": "Allow local network access",

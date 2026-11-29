@@ -114,7 +114,7 @@ func (p *pairing) steps(app string) []fyne.CanvasObject {
 		note := paragraph(lang.L("With the Developer Panel on, anyone on your network can log in to your MPC."))
 		note.Importance = widget.LowImportance
 		text = []fyne.CanvasObject{
-			paragraph(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} is paired as soon as {{.App}} can connect.", names)),
+			paragraph(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.", names)),
 			note,
 		}
 	case keysOnly:
