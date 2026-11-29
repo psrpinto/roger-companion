@@ -4,14 +4,18 @@
 package devices
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"image/color"
 	"slices"
-	"sync"
+	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -19,6 +23,9 @@ import (
 	"github.com/psrpinto/roger-companion/internal/permission"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 )
+
+// cardWidth is the width of a device's card, which sets the column's.
+const cardWidth = 360
 
 const (
 	// pairedKey holds the paired devices as JSON. Their names and hosts are
@@ -31,10 +38,13 @@ const (
 // Screen lists the paired MPCs and the others it finds on the network, once
 // the app may reach it.
 type Screen struct {
-	ctx    context.Context
-	prefs  fyne.Preferences
-	start  sync.Once
-	search sync.Once
+	ctx   context.Context
+	prefs fyne.Preferences
+	// stop ends the current visit's checks and search, or is nil while the
+	// screen isn't shown.
+	stop context.CancelFunc
+	// searching is the visit the search runs for.
+	searching context.Context
 	// gate shows content once the app may reach the local network, and until
 	// then the steps to allow it.
 	gate    *permissions.Gate
@@ -56,8 +66,8 @@ func New(ctx context.Context, a fyne.App) *Screen {
 		ctx:       ctx,
 		prefs:     a.Preferences(),
 		status:    widget.NewLabel(lang.L("Looking for MPCs…")),
-		pairedBox: container.NewVBox(),
-		othersBox: container.NewVBox(),
+		pairedBox: container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		othersBox: container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
 	}
 	if data := s.prefs.String(pairedKey); data != "" {
 		if err := json.Unmarshal([]byte(data), &s.paired); err != nil {
@@ -65,9 +75,14 @@ func New(ctx context.Context, a fyne.App) *Screen {
 		}
 	}
 	s.active = s.prefs.String(activeKey)
-	body := container.NewVBox(heading(lang.L("My devices")), s.pairedBox, heading(lang.L("Other devices")), s.othersBox)
-	s.content = container.NewVScroll(container.NewPadded(body))
-	s.gate = permissions.NewGate(ctx, a, s.content, s.startSearch)
+	// "Other" is a plural form to the translation files, so it has an ID.
+	body := container.NewVBox(heading(lang.L("Paired")), s.pairedBox, heading(lang.X("devices.other", "Other")), s.othersBox)
+	// A column as wide as a card.
+	width := canvas.NewRectangle(color.Transparent)
+	width.SetMinSize(fyne.NewSize(cardWidth, 0))
+	column := container.NewStack(width, body)
+	s.content = container.NewVScroll(container.NewPadded(container.NewHBox(layout.NewSpacer(), column, layout.NewSpacer())))
+	s.gate = permissions.NewGate(a, s.content, s.startSearch)
 	s.render()
 	return s
 }
@@ -77,23 +92,53 @@ func (s *Screen) View() fyne.CanvasObject {
 	return s.gate.View()
 }
 
-// Start checks for local network access, which starts the search once the app
-// has it, unless it already has. Until then, nothing reaches the network.
-func (s *Screen) Start() {
-	s.start.Do(s.gate.Start)
+// Shown checks for local network access, which starts the search once the
+// app has it. Call it when the screen is shown: until then, nothing reaches
+// the network.
+func (s *Screen) Shown() {
+	s.Hidden()
+	ctx, stop := context.WithCancel(s.ctx)
+	s.stop = stop
+	s.gate.Start(ctx)
 }
 
-// startSearch starts looking for MPCs, unless it already has.
-func (s *Screen) startSearch() {
-	s.search.Do(func() {
-		go discovery.Browse(s.ctx, func(devices []discovery.Device, err error) {
-			fyne.Do(func() { s.update(devices, err) })
+// Hidden stops the search and the checks. Call it when the screen is left.
+// The devices found stay listed.
+func (s *Screen) Hidden() {
+	if s.stop != nil {
+		s.stop()
+		s.stop = nil
+	}
+}
+
+// startSearch looks for MPCs until ctx is done, unless it already does.
+func (s *Screen) startSearch(ctx context.Context) {
+	if s.searching == ctx {
+		return
+	}
+	s.searching = ctx
+	go discovery.Browse(ctx, func(devices []discovery.Device, err error) {
+		fyne.Do(func() {
+			// Once the screen is left, a late result changes nothing.
+			if ctx.Err() == nil {
+				s.update(devices, err)
+			}
 		})
 	})
 }
 
 func (s *Screen) update(devices []discovery.Device, err error) {
-	s.found = devices
+	// Devices found on earlier visits stay listed.
+	for _, d := range devices {
+		if i := indexOf(s.found, d.ID); i >= 0 {
+			s.found[i] = d
+		} else {
+			s.found = append(s.found, d)
+		}
+	}
+	slices.SortFunc(s.found, func(a, b discovery.Device) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+	})
 	// A paired device may advertise a new name, or move to a new host.
 	changed := false
 	for i, p := range s.paired {
@@ -156,8 +201,7 @@ func (s *Screen) save() {
 	s.prefs.SetString(activeKey, s.active)
 }
 
-// others returns the devices found that aren't paired, sorted as discovery
-// sorts them.
+// others returns the devices found that aren't paired, sorted by name.
 func (s *Screen) others() []discovery.Device {
 	return slices.DeleteFunc(slices.Clone(s.found), func(d discovery.Device) bool {
 		return indexOf(s.paired, d.ID) >= 0
@@ -168,53 +212,68 @@ func (s *Screen) others() []discovery.Device {
 func (s *Screen) render() {
 	var paired []fyne.CanvasObject
 	for _, d := range s.paired {
-		paired = append(paired, s.pairedRow(d))
+		paired = append(paired, s.pairedCard(d))
 	}
-	if len(s.paired) == 0 {
-		none := widget.NewLabel(lang.L("No devices paired yet. Pair one from Other devices."))
-		none.Importance = widget.LowImportance
-		paired = append(paired, none)
-	}
-	s.pairedBox.Objects = paired
-	s.pairedBox.Refresh()
+	none := widget.NewLabel(lang.L("No devices paired yet. Pair one below."))
+	none.Importance = widget.LowImportance
+	showCards(s.pairedBox, paired, none)
 
 	var others []fyne.CanvasObject
 	for _, d := range s.others() {
 		pair := widget.NewButton(lang.L("Pair"), func() { s.pair(d) })
-		others = append(others, row(d, pair))
+		others = append(others, deviceCard(d, container.NewBorder(nil, nil, nil, pair)))
 	}
-	if len(others) == 0 {
-		others = append(others, s.status)
-	}
-	s.othersBox.Objects = others
-	s.othersBox.Refresh()
+	showCards(s.othersBox, others, s.status)
 }
 
-func (s *Screen) pairedRow(d discovery.Device) fyne.CanvasObject {
+// showCards shows cards in box, one above the other, or empty if there are
+// none.
+func showCards(box *fyne.Container, cards []fyne.CanvasObject, empty fyne.CanvasObject) {
+	if len(cards) == 0 {
+		cards = []fyne.CanvasObject{empty}
+	}
+	box.Objects = cards
+	box.Refresh()
+}
+
+func (s *Screen) pairedCard(d discovery.Device) fyne.CanvasObject {
 	var state fyne.CanvasObject
 	if d.ID == s.active {
 		label := widget.NewLabel(lang.L("Active"))
-		label.Importance = widget.HighImportance
-		state = container.NewHBox(widget.NewIcon(theme.NewPrimaryThemedResource(theme.ConfirmIcon())), label)
+		label.Importance = widget.SuccessImportance
+		state = container.NewHBox(widget.NewIcon(theme.NewSuccessThemedResource(theme.ConfirmIcon())), label)
 	} else {
 		state = widget.NewButton(lang.L("Make active"), func() { s.activate(d.ID) })
 	}
-	var more *widget.Button
-	more = widget.NewButtonWithIcon("", theme.MoreVerticalIcon(), func() {
-		menu := fyne.NewMenu("", fyne.NewMenuItem(lang.L("Forget"), func() { s.forget(d.ID) }))
-		c := fyne.CurrentApp().Driver().CanvasForObject(more)
-		widget.ShowPopUpMenuAtRelativePosition(menu, c, fyne.NewPos(0, more.Size().Height), more)
-	})
-	more.Importance = widget.LowImportance
-	return row(d, container.NewHBox(state, more))
+	forget := widget.NewButton(lang.L("Forget"), func() { s.forget(d.ID) })
+	return deviceCard(d, container.NewBorder(nil, nil, nil, forget, container.NewHBox(state)))
 }
 
-// row shows d's name and host, with actions at the end.
-func row(d discovery.Device, actions fyne.CanvasObject) fyne.CanvasObject {
+// deviceCard shows d's name, serial and host on a card, with actions under
+// them.
+func deviceCard(d discovery.Device, actions fyne.CanvasObject) fyne.CanvasObject {
 	name := widget.NewLabelWithStyle(d.Name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	host := widget.NewLabel(d.Host)
-	host.Importance = widget.LowImportance
-	return container.NewBorder(nil, nil, nil, actions, container.NewHBox(name, host))
+	name.Truncation = fyne.TextTruncateEllipsis
+	lines := []fyne.CanvasObject{name}
+	if d.Serial != "" {
+		lines = append(lines, faded(lang.L("Serial {{.Serial}}", map[string]any{"Serial": d.Serial})))
+	}
+	lines = append(lines, faded(d.Host))
+	// Labels inset their text, buttons don't: the padding lines the buttons
+	// up with the text.
+	inner := theme.InnerPadding()
+	actions = container.New(layout.NewCustomPaddedLayout(0, inner, inner, inner), actions)
+	// The lines overlap by their labels' padding, to read as one block.
+	title := container.New(layout.NewCustomPaddedVBoxLayout(-inner), lines...)
+	return newCard(container.NewVBox(title, actions))
+}
+
+// faded is a line of secondary text that's cut short if it doesn't fit.
+func faded(text string) *widget.Label {
+	l := widget.NewLabel(text)
+	l.Importance = widget.LowImportance
+	l.Truncation = fyne.TextTruncateEllipsis
+	return l
 }
 
 func heading(text string) *widget.Label {

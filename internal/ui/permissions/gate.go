@@ -30,23 +30,25 @@ const pollInterval = time.Second
 // Gate shows content once the app may reach the local network, and until
 // then the steps to allow it.
 type Gate struct {
-	ctx       context.Context
 	app       fyne.App
 	content   fyne.CanvasObject
-	onAllowed func()
+	onAllowed func(context.Context)
 	body      *fyne.Container
 
 	// The rest is only used on the UI goroutine.
+	// ctx is the one Start was last called with.
+	ctx            context.Context
 	showingContent bool
-	polling        bool
+	// pollCtx is the ctx a poll runs for, if any.
+	pollCtx context.Context
 	// problem shows why the last check failed, on the waiting step.
 	problem *widget.Label
 }
 
-// NewGate returns a gate in front of content. onAllowed is called each time
-// content shows because the app has access. Checks stop when ctx is done.
-func NewGate(ctx context.Context, a fyne.App, content fyne.CanvasObject, onAllowed func()) *Gate {
-	return &Gate{ctx: ctx, app: a, content: content, onAllowed: onAllowed, body: container.NewStack()}
+// NewGate returns a gate in front of content. onAllowed is called, with
+// Start's ctx, each time content shows because the app has access.
+func NewGate(a fyne.App, content fyne.CanvasObject, onAllowed func(context.Context)) *Gate {
+	return &Gate{app: a, content: content, onAllowed: onAllowed, body: container.NewStack()}
 }
 
 // View returns the gate's view.
@@ -56,8 +58,10 @@ func (g *Gate) View() fyne.CanvasObject {
 
 // Start shows the intro if the user hasn't asked for access yet, and
 // otherwise content at once. Content reaching the network is the check: it
-// calls Denied if the system refuses, which macOS does at once.
-func (g *Gate) Start() {
+// calls Denied if the system refuses, which macOS does at once. The gate's
+// own checks stop when ctx is done.
+func (g *Gate) Start(ctx context.Context) {
+	g.ctx = ctx
 	if permission.LocalNetworkNeeded && !g.app.Preferences().Bool(requestedKey) {
 		g.showIntro()
 		return
@@ -76,7 +80,7 @@ func (g *Gate) allow() {
 	g.showingContent = true
 	g.body.Objects = []fyne.CanvasObject{g.content}
 	g.body.Refresh()
-	g.onAllowed()
+	g.onAllowed(g.ctx)
 }
 
 func (g *Gate) showIntro() {
@@ -109,21 +113,26 @@ func (g *Gate) wait(asked bool) {
 	g.problem = paragraph("")
 	g.problem.Hide()
 	g.showStep(paragraph(text), container.NewHBox(widget.NewButton(lang.L("Open System Settings"), g.openSettings)), g.problem)
-	if !g.polling {
-		g.polling = true
-		go g.poll()
+	if g.pollCtx != g.ctx {
+		g.pollCtx = g.ctx
+		go g.poll(g.ctx)
 	}
 }
 
 // poll checks for access until the app has it or ctx is done.
-func (g *Gate) poll() {
+func (g *Gate) poll(ctx context.Context) {
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	for {
-		ok, err := permission.CheckLocalNetwork(g.ctx)
+		ok, err := permission.CheckLocalNetwork(ctx)
 		fyne.Do(func() {
+			// Done means the gate was left: what's shown is no longer
+			// this poll's to change.
+			if ctx.Err() != nil {
+				return
+			}
 			if ok {
-				g.polling = false
+				g.pollCtx = nil
 				g.allow()
 			} else {
 				g.showProblem(err)
@@ -133,7 +142,7 @@ func (g *Gate) poll() {
 			return
 		}
 		select {
-		case <-g.ctx.Done():
+		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}

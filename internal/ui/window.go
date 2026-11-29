@@ -46,8 +46,9 @@ type Window struct {
 	updateDot *canvas.Rectangle
 }
 
-// NewWindow creates the main window. changes is the app's CHANGELOG.md. Once
-// the devices have been shown, the window looks for them until ctx is done.
+// NewWindow creates the main window. changes is the app's CHANGELOG.md. The
+// window looks for devices only while it shows them, and never after ctx is
+// done.
 func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, changes string) *Window {
 	name := a.Metadata().Name
 	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
@@ -128,11 +129,11 @@ func (w *Window) ShowReleaseNotes() {
 	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates), lang.L("Release notes"), w.ShowSettings)
 }
 
-// ShowDevices shows the devices. The first time, it checks for local network
-// access, which starts the search once the app has it.
+// ShowDevices shows the devices. It checks for local network access, which
+// starts the search once the app has it, until another view shows.
 func (w *Window) ShowDevices() {
 	w.show(w.devices.View(), lang.L("Devices"), w.ShowHome)
-	w.devices.Start()
+	w.devices.Shown()
 }
 
 // ShowHome shows the home view.
@@ -153,6 +154,7 @@ func (w *Window) SetUpdateAvailable(available bool) {
 // show shows view, named name in the top bar. back leaves it, and is nil for
 // the home view, which shows the wordmark instead.
 func (w *Window) show(view fyne.CanvasObject, name string, back func()) {
+	w.devices.Hidden()
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
 	w.titleName.SetText(name)

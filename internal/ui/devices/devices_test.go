@@ -53,7 +53,8 @@ func TestForget(t *testing.T) {
 	s.pair(one)
 	s.pair(xse)
 
-	s.forget(xse.ID)
+	// Each paired device has its own Forget button; the second is xse's.
+	test.Tap(findButtons(t, s.content, lang.L("Forget"))[1])
 	assertPaired(t, s, one)
 	assertActive(t, s, one.ID)
 	assertOthers(t, s, xse)
@@ -66,6 +67,15 @@ func TestForget(t *testing.T) {
 	s = New(context.Background(), a)
 	assertPaired(t, s)
 	assertActive(t, s, "")
+}
+
+func TestFoundStayListed(t *testing.T) {
+	a := test.NewTempApp(t)
+	s := New(context.Background(), a)
+	s.update([]discovery.Device{xse, live}, nil)
+	// A later search, e.g. on the next visit, that misses them keeps them.
+	s.update([]discovery.Device{one}, nil)
+	assertOthers(t, s, live, one, xse)
 }
 
 func TestPairedRenamed(t *testing.T) {
@@ -112,4 +122,15 @@ func findButton(t *testing.T, in fyne.CanvasObject, label string) *widget.Button
 	}
 	t.Fatalf("no %q button", label)
 	return nil
+}
+
+func findButtons(t *testing.T, in fyne.CanvasObject, label string) []*widget.Button {
+	t.Helper()
+	var found []*widget.Button
+	for _, o := range test.LaidOutObjects(in) {
+		if b, ok := o.(*widget.Button); ok && b.Text == label {
+			found = append(found, b)
+		}
+	}
+	return found
 }
