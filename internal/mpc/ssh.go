@@ -20,7 +20,7 @@ var (
 	ErrNeedsKey = errors.New("SSH accepts only keys")
 )
 
-// timeout is how long CheckSSH waits for the MPC.
+// timeout is how long logging in to the MPC may take.
 const timeout = 5 * time.Second
 
 // CheckSSH logs in to host over SSH as root, the way the Developer Panel
@@ -30,19 +30,28 @@ func CheckSSH(ctx context.Context, host string) error {
 }
 
 func checkSSH(ctx context.Context, addr string) error {
+	c, err := dial(ctx, addr)
+	if err != nil {
+		return err
+	}
+	return c.Close()
+}
+
+// dial logs in to addr over SSH as root, the way the Developer Panel allows.
+// It waits at most timeout for the MPC; after that, the client stays open
+// until it's closed.
+func dial(ctx context.Context, addr string) (*ssh.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		if refused(err) {
-			return ErrSSHOff
+			return nil, ErrSSHOff
 		}
-		return err
+		return nil, err
 	}
-	defer conn.Close()
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
+	closeOnDone := context.AfterFunc(ctx, func() { conn.Close() })
 
 	config := &ssh.ClientConfig{
 		User: "root",
@@ -52,20 +61,25 @@ func checkSSH(ctx context.Context, addr string) error {
 		Auth: []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 			return nil, ErrNeedsKey
 		})},
-		// Nothing is sent or run, so the host key isn't checked. MPCs seem
-		// to share host keys, which change with the firmware, so checking
-		// them is left to the features that send something.
+		// Nothing is sent or run yet, so the host key isn't checked. MPCs
+		// seem to share host keys, which change with the firmware, so
+		// checking them is left to the features that send something.
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	}
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, config)
-	if err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("SSH didn't answer: %w", ctx.Err())
+	// Once the login is done, the connection outlives ctx.
+	if !closeOnDone() {
+		if err == nil {
+			c.Close()
 		}
-		if errors.Is(err, ErrNeedsKey) {
-			return ErrNeedsKey
-		}
-		return err
+		return nil, fmt.Errorf("SSH didn't answer: %w", ctx.Err())
 	}
-	return ssh.NewClient(c, chans, reqs).Close()
+	if err != nil {
+		conn.Close()
+		if errors.Is(err, ErrNeedsKey) {
+			return nil, ErrNeedsKey
+		}
+		return nil, err
+	}
+	return ssh.NewClient(c, chans, reqs), nil
 }

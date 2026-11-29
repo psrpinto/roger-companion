@@ -76,6 +76,19 @@ func TestCheckSSHCancel(t *testing.T) {
 // address.
 func serve(t *testing.T, config *ssh.ServerConfig) string {
 	t.Helper()
+	return serveWith(t, config, func(conn *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request) {
+		go ssh.DiscardRequests(reqs)
+		for ch := range chans {
+			_ = ch.Reject(ssh.Prohibited, "")
+		}
+	})
+}
+
+// serveWith runs an SSH server with config until the test ends, and returns
+// its address. handle serves each connection once the client logged in, and
+// the connection closes when it returns.
+func serveWith(t *testing.T, config *ssh.ServerConfig, handle func(*ssh.ServerConn, <-chan ssh.NewChannel, <-chan *ssh.Request)) string {
+	t.Helper()
 	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -99,10 +112,7 @@ func serve(t *testing.T, config *ssh.ServerConfig) string {
 			go func() {
 				defer c.Close()
 				if conn, chans, reqs, err := ssh.NewServerConn(c, config); err == nil {
-					go ssh.DiscardRequests(reqs)
-					for ch := range chans {
-						_ = ch.Reject(ssh.Prohibited, "")
-					}
+					handle(conn, chans, reqs)
 					conn.Close()
 				}
 			}()

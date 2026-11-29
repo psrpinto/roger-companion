@@ -1,0 +1,124 @@
+package mpc
+
+import (
+	"context"
+	"errors"
+	"net"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+)
+
+// change is a call to Connect's update.
+type change struct {
+	state State
+	err   error
+}
+
+func TestConnectReconnects(t *testing.T) {
+	drop := make(chan struct{})
+	addr := serveWith(t, &ssh.ServerConfig{NoClientAuth: true}, func(_ *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request) {
+		go ssh.DiscardRequests(reqs)
+		go drain(chans)
+		<-drop
+	})
+	changes := start(t, addr)
+	expect(t, changes, Connecting, nil)
+	expect(t, changes, Connected, nil)
+	// Dropping the first connection lets the next one stay.
+	drop <- struct{}{}
+	expect(t, changes, Disconnected, errClosed)
+	expect(t, changes, Connected, nil)
+	close(drop)
+}
+
+func TestConnectSSHOff(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+	changes := start(t, addr)
+	expect(t, changes, Connecting, nil)
+	expect(t, changes, Disconnected, ErrSSHOff)
+	// It keeps trying.
+	expect(t, changes, Disconnected, ErrSSHOff)
+}
+
+func TestConnectNoAnswer(t *testing.T) {
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	// A server that never answers keepalives, like an MPC that lost power.
+	addr := serveWith(t, &ssh.ServerConfig{NoClientAuth: true}, func(_ *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request) {
+		go drain(chans)
+		go func() {
+			for range reqs {
+			}
+		}()
+		<-stop
+	})
+	changes := start(t, addr)
+	expect(t, changes, Connecting, nil)
+	expect(t, changes, Connected, nil)
+	expect(t, changes, Disconnected, errNoAnswer)
+}
+
+func TestConnectStops(t *testing.T) {
+	addr := serve(t, &ssh.ServerConfig{NoClientAuth: true})
+	ctx, cancel := context.WithCancel(context.Background())
+	changes := make(chan change, 16)
+	done := make(chan struct{})
+	go func() {
+		connect(ctx, addr, fast, func(s State, err error) { changes <- change{s, err} })
+		close(done)
+	}()
+	expect(t, changes, Connecting, nil)
+	expect(t, changes, Connected, nil)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("still connected")
+	}
+	if len(changes) != 0 {
+		t.Fatalf("reported %+v after it was stopped", <-changes)
+	}
+}
+
+// fast is a timing short enough for tests.
+var fast = timing{retry: 50 * time.Millisecond, keepalive: 50 * time.Millisecond, answer: 50 * time.Millisecond}
+
+// start connects to addr until the test ends, and returns the changes it
+// reports.
+func start(t *testing.T, addr string) <-chan change {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	changes := make(chan change, 16)
+	go connect(ctx, addr, fast, func(s State, err error) {
+		select {
+		case changes <- change{s, err}:
+		case <-ctx.Done():
+		}
+	})
+	return changes
+}
+
+func expect(t *testing.T, changes <-chan change, state State, err error) {
+	t.Helper()
+	select {
+	case c := <-changes:
+		if c.state != state || !errors.Is(c.err, err) || (err == nil) != (c.err == nil) {
+			t.Fatalf("got state %d (%v), want %d (%v)", c.state, c.err, state, err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("no state %d", state)
+	}
+}
+
+func drain(chans <-chan ssh.NewChannel) {
+	for ch := range chans {
+		_ = ch.Reject(ssh.Prohibited, "")
+	}
+}

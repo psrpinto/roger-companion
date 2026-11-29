@@ -1,105 +1,85 @@
 package devices
 
 import (
-	"context"
 	"errors"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/discovery"
 	"github.com/psrpinto/roger-companion/internal/mpc"
 )
 
 func TestPairingSteps(t *testing.T) {
-	a := test.NewTempApp(t)
-	var paired []discovery.Device
-	p := NewPairing(context.Background(), a, xse, func(d discovery.Device) { paired = append(paired, d) })
-	assertStep(t, p, lang.L("Pairing"))
+	h := newHarness(t)
+	s := h.screen()
+	s.update([]discovery.Device{xse}, nil)
+	test.Tap(findButton(t, s.othersBox, lang.L("Pair")))
 
-	p.update(mpc.ErrSSHOff)
-	assertStep(t, p, lang.L("Turn on the Developer Panel"))
-	if p.problem.Visible() {
+	// The steps show on the device's card.
+	h.checks <- mpc.ErrSSHOff
+	h.runUI()
+	assertLabel(t, s.othersBox, lang.L("Turn on the Developer Panel"))
+	problem := lang.L("Couldn't connect to {{.Name}}: {{.Error}}", map[string]any{"Name": xse.Name, "Error": "no route to host"})
+	if hasLabel(s.othersBox, problem) {
 		t.Error("problem shown for the expected refusal")
 	}
 
 	// Another failure shows under the step, which stays.
-	p.update(errors.New("no route to host"))
-	assertStep(t, p, lang.L("Turn on the Developer Panel"))
-	if !p.problem.Visible() {
-		t.Error("problem not shown")
-	}
+	h.checks <- errors.New("no route to host")
+	h.runUI()
+	assertLabel(t, s.othersBox, lang.L("Turn on the Developer Panel"))
+	assertLabel(t, s.othersBox, problem)
 
-	p.update(mpc.ErrNeedsKey)
-	assertStep(t, p, lang.L("Can't connect"))
-	if p.problem.Visible() {
+	h.checks <- mpc.ErrNeedsKey
+	h.runUI()
+	assertLabel(t, s.othersBox, lang.L("Can't connect"))
+	if hasLabel(s.othersBox, problem) {
 		t.Error("old problem still shown")
 	}
-	if len(paired) != 0 {
-		t.Fatal("paired before the app could log in")
-	}
+	assertPaired(t, s)
 
-	p.update(nil)
-	if len(paired) != 1 || paired[0] != xse {
-		t.Fatalf("paired = %+v, want %+v", paired, xse)
-	}
+	// Once the app can log in, the device moves to the paired ones.
+	h.checks <- nil
+	h.runUI()
+	assertPaired(t, s, xse)
+	assertOthers(t, s)
 }
 
-func TestPairingPolls(t *testing.T) {
-	a := test.NewTempApp(t)
-	done := make(chan discovery.Device, 1)
-	p := NewPairing(context.Background(), a, xse, func(d discovery.Device) { done <- d })
-	var calls atomic.Int32
-	p.check = func(_ context.Context, host string) error {
-		if host != xse.Host {
-			t.Errorf("checked %q, want %q", host, xse.Host)
-		}
-		// The Developer Panel is turned on after the first check.
-		if calls.Add(1) == 1 {
-			return mpc.ErrSSHOff
-		}
-		return nil
+func TestPairingCancel(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	s.update([]discovery.Device{xse}, nil)
+	test.Tap(findButton(t, s.othersBox, lang.L("Pair")))
+	p := s.pairings[xse.ID]
+
+	test.Tap(findButton(t, s.othersBox, lang.L("Cancel")))
+	findButton(t, s.othersBox, lang.L("Pair"))
+	if len(s.pairings) != 0 {
+		t.Fatal("still pairing")
 	}
-	p.Shown()
-	select {
-	case d := <-done:
-		if d != xse {
-			t.Fatalf("paired %+v", d)
-		}
-	case <-time.After(3 * checkInterval):
-		t.Fatal("not paired")
+	// The check under way ends, and its result changes nothing.
+	h.runUI()
+	if s.pairings[xse.ID] == p {
+		t.Fatal("pairing came back")
 	}
+	assertPaired(t, s)
 }
 
 func TestPairingStopsWhenHidden(t *testing.T) {
-	a := test.NewTempApp(t)
-	p := NewPairing(context.Background(), a, xse, func(discovery.Device) { t.Error("paired after the view was left") })
-	var calls atomic.Int32
-	checked := make(chan struct{}, 1)
-	p.check = func(context.Context, string) error {
-		calls.Add(1)
-		checked <- struct{}{}
-		return mpc.ErrSSHOff
-	}
-	p.Shown()
-	<-checked
-	p.Hidden()
-	time.Sleep(checkInterval + checkInterval/2)
-	if n := calls.Load(); n != 1 {
-		t.Fatalf("checked %d times, want 1", n)
-	}
-}
+	h := newHarness(t)
+	s := h.screen()
+	s.update([]discovery.Device{xse}, nil)
+	test.Tap(findButton(t, s.othersBox, lang.L("Pair")))
 
-func assertStep(t *testing.T, p *Pairing, title string) {
-	t.Helper()
-	for _, o := range test.LaidOutObjects(p.View()) {
-		if l, ok := o.(*widget.Label); ok && l.Text == title {
-			return
-		}
+	s.Hidden()
+	findButton(t, s.othersBox, lang.L("Pair"))
+	h.runUI()
+	assertPaired(t, s)
+	// Until it's shown again, Pair does nothing.
+	test.Tap(findButton(t, s.othersBox, lang.L("Pair")))
+	if len(s.pairings) != 0 {
+		t.Fatal("pairing while hidden")
 	}
-	t.Fatalf("step %q not shown", title)
 }

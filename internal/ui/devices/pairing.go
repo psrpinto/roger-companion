@@ -3,14 +3,10 @@ package devices
 import (
 	"context"
 	"errors"
-	"image/color"
 	"time"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
-	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/discovery"
@@ -19,6 +15,9 @@ import (
 
 // checkInterval is how often pairing checks the MPC while it waits for it.
 const checkInterval = 2 * time.Second
+
+// check logs in to an MPC and out again. Tests replace it.
+var check = mpc.CheckSSH
 
 // stage is what pairing waits for.
 type stage int
@@ -32,69 +31,49 @@ const (
 	keysOnly
 )
 
-// Pairing pairs a device once the app can log in to it, and until then shows
-// what to set up on it.
-type Pairing struct {
-	ctx      context.Context
-	app      fyne.App
-	device   discovery.Device
-	onPaired func(discovery.Device)
-	check    func(ctx context.Context, host string) error
-	body     *fyne.Container
-	// stop ends the current visit's checks, or is nil while the view isn't
-	// shown.
-	stop context.CancelFunc
-
-	// The rest is only used on the UI goroutine.
+// pairing checks a device until the app can log in to it, and says on the
+// device's card what to set up on it until then. It's only used on the UI
+// goroutine.
+type pairing struct {
+	device discovery.Device
+	// stop ends the checks.
+	stop  context.CancelFunc
 	stage stage
-	// problem shows why the last check failed, if it wasn't for the reason
-	// the step expects.
-	problem *widget.Label
+	// problem says why the last check failed, if it wasn't for the reason
+	// the stage expects.
+	problem string
+	// activity is kept from one rendering to the next: it animates until
+	// it's stopped.
+	activity *widget.Activity
 }
 
-// NewPairing returns the view that pairs d. It calls onPaired once the app
-// can log in to d. Checks stop when ctx is done.
-func NewPairing(ctx context.Context, a fyne.App, d discovery.Device, onPaired func(discovery.Device)) *Pairing {
-	p := &Pairing{ctx: ctx, app: a, device: d, onPaired: onPaired, check: mpc.CheckSSH, body: container.NewStack()}
-	p.problem = paragraph("")
-	p.problem.Importance = widget.LowImportance
-	p.problem.Hide()
-	p.show(checking)
+// startPairing checks d every interval until ctx is done or the app can log in
+// to it, and calls checked with each result on the UI goroutine.
+func startPairing(ctx context.Context, d discovery.Device, interval time.Duration, checked func(*pairing, error)) *pairing {
+	ctx, stop := context.WithCancel(ctx)
+	p := &pairing{device: d, stop: stop, activity: widget.NewActivity()}
+	p.activity.Start()
+	go p.poll(ctx, interval, checked)
 	return p
 }
 
-// View returns the pairing view.
-func (p *Pairing) View() fyne.CanvasObject {
-	return p.body
+// cancel stops the checks.
+func (p *pairing) cancel() {
+	p.stop()
+	p.activity.Stop()
 }
 
-// Shown checks the device until the app can log in to it. Call it when the
-// view is shown.
-func (p *Pairing) Shown() {
-	p.Hidden()
-	ctx, stop := context.WithCancel(p.ctx)
-	p.stop = stop
-	go p.poll(ctx)
-}
-
-// Hidden stops the checks. Call it when the view is left.
-func (p *Pairing) Hidden() {
-	if p.stop != nil {
-		p.stop()
-		p.stop = nil
-	}
-}
-
-// poll checks the device until the app can log in to it or ctx is done.
-func (p *Pairing) poll(ctx context.Context) {
-	ticker := time.NewTicker(checkInterval)
+// poll checks the device every interval until the app can log in to it or ctx
+// is done.
+func (p *pairing) poll(ctx context.Context, interval time.Duration, checked func(*pairing, error)) {
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		err := p.check(ctx, p.device.Host)
-		fyne.Do(func() {
-			// Done means the view was left: pairing no longer happens.
+		err := check(ctx, p.device.Host)
+		do(func() {
+			// Done means pairing was cancelled: it no longer happens.
 			if ctx.Err() == nil {
-				p.update(err)
+				checked(p, err)
 			}
 		})
 		if err == nil {
@@ -108,38 +87,28 @@ func (p *Pairing) poll(ctx context.Context) {
 	}
 }
 
-// update applies a check's result.
-func (p *Pairing) update(err error) {
+// update applies a failed check's result.
+func (p *pairing) update(err error) {
 	switch {
-	case err == nil:
-		p.Hidden()
-		p.onPaired(p.device)
-		return
 	case errors.Is(err, mpc.ErrSSHOff):
-		p.show(developerPanel)
+		p.stage = developerPanel
 	case errors.Is(err, mpc.ErrNeedsKey):
-		p.show(keysOnly)
+		p.stage = keysOnly
 	default:
-		p.problem.SetText(lang.L("Couldn't connect to {{.Name}}: {{.Error}}", map[string]any{"Name": p.device.Name, "Error": err}))
-		p.problem.Show()
+		p.problem = lang.L("Couldn't connect to {{.Name}}: {{.Error}}", map[string]any{"Name": p.device.Name, "Error": err})
 		return
 	}
-	p.problem.Hide()
+	p.problem = ""
 }
 
-// show shows the step for s, unless it already shows.
-func (p *Pairing) show(s stage) {
-	if s == p.stage && len(p.body.Objects) > 0 {
-		return
-	}
-	p.stage = s
-	names := map[string]string{"App": p.app.Metadata().Name, "Name": p.device.Name}
+// steps returns what the user has to do for pairing to finish, if anything,
+// to show on the device's card.
+func (p *pairing) steps(app string) []fyne.CanvasObject {
+	names := map[string]string{"App": app, "Name": p.device.Name}
 	var title string
 	var text []fyne.CanvasObject
-	switch s {
+	switch p.stage {
 	case checking:
-		title = lang.L("Pairing")
-		text = []fyne.CanvasObject{paragraph(lang.L("Checking that {{.App}} can connect to {{.Name}}…", names))}
 	case developerPanel:
 		title = lang.L("Turn on the Developer Panel")
 		note := paragraph(lang.L("With the Developer Panel on, anyone on your network can log in to your MPC."))
@@ -152,24 +121,20 @@ func (p *Pairing) show(s stage) {
 		title = lang.L("Can't connect")
 		text = []fyne.CanvasObject{paragraph(lang.L("{{.Name}} only accepts SSH keys, which {{.App}} can't use yet.", names))}
 	}
-	p.body.Objects = []fyne.CanvasObject{newStep(title, append(text, p.problem)...)}
-	p.body.Refresh()
+	var steps []fyne.CanvasObject
+	if title != "" {
+		steps = append(steps, widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true}))
+		steps = append(steps, text...)
+	}
+	if p.problem != "" {
+		problem := paragraph(p.problem)
+		problem.Importance = widget.LowImportance
+		steps = append(steps, problem)
+	}
+	return steps
 }
 
-// stepWidth is the width of a step's column, which suits reading.
-const stepWidth = 440
-
-// newStep shows content under the heading title, centred in a column.
-func newStep(title string, content ...fyne.CanvasObject) fyne.CanvasObject {
-	heading := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	heading.SizeName = theme.SizeNameSubHeadingText
-	width := canvas.NewRectangle(color.Transparent)
-	width.SetMinSize(fyne.NewSize(stepWidth, 0))
-	column := container.NewVBox(append([]fyne.CanvasObject{heading}, content...)...)
-	return container.NewCenter(container.NewStack(width, column))
-}
-
-// paragraph is text that wraps at the step's width.
+// paragraph is text that wraps at the card's width.
 func paragraph(text string) *widget.Label {
 	l := widget.NewLabel(text)
 	l.Wrapping = fyne.TextWrapWord

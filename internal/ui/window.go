@@ -15,18 +15,17 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/changelog"
-	"github.com/psrpinto/roger-companion/internal/discovery"
+	"github.com/psrpinto/roger-companion/internal/mpc"
 	"github.com/psrpinto/roger-companion/internal/permission"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
-// Window is the main window. It shows the home view, the devices, pairing,
-// Settings or the release notes.
+// Window is the main window. It shows the home view, the devices, Settings or
+// the release notes.
 type Window struct {
 	fyne.Window
-	ctx            context.Context
 	app            fyne.App
 	updates        *settings.Updates
 	releases       []changelog.Release
@@ -48,14 +47,17 @@ type Window struct {
 	wordmark   *widget.Label
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
+	// devicesButton shows the active device's name, and whether the app is
+	// connected to it.
+	devicesButton *devices.Button
 }
 
 // NewWindow creates the main window. changes is the app's CHANGELOG.md. The
-// window looks for devices only while it shows them, and never after ctx is
-// done.
+// window looks for devices only while it shows them, connects to the active
+// device, and stops both once ctx is done.
 func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, changes string) *Window {
 	name := a.Metadata().Name
-	w := &Window{Window: a.NewWindow(name), ctx: ctx, app: a, updates: updates, releases: changelog.Parse(changes)}
+	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
 
 	w.wordmark = widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	w.wordmark.SizeName = theme.SizeNameHeadingText
@@ -68,8 +70,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.updateDot.SetMinSize(fyne.NewSquareSize(8))
 	w.updateDot.CornerRadius = 4
 	settingsCorner := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
-	devicesButton := widget.NewButtonWithIcon("", theme.ComputerIcon(), w.ShowDevices)
-	devicesButton.Importance = widget.LowImportance
+	w.devicesButton = devices.NewButton(w.ShowDevices)
 	backButton := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), w.goBack)
 	backButton.Importance = widget.LowImportance
 	w.titleName = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
@@ -78,10 +79,10 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	// below the middle of their line, so the arrow is moved down to them.
 	lowered := layout.NewCustomPaddedLayout(theme.Padding(), 0, 0, 0)
 	w.title = container.NewHBox(container.New(lowered, backButton), w.titleName)
-	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(devicesButton, settingsCorner))
+	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(w.devicesButton, settingsCorner))
 	top := container.NewVBox(w.bar, widget.NewSeparator())
 
-	w.devices = devices.New(ctx, a, w.ShowPairing)
+	w.devices = devices.New(ctx, a, w.setDevice)
 	w.home = container.NewStack()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
@@ -141,16 +142,15 @@ func (w *Window) ShowDevices() {
 	w.hide = w.devices.Hidden
 }
 
-// ShowPairing shows the steps that pair d, which check d until the app can
-// log in to it, then pair it and show the devices.
-func (w *Window) ShowPairing(d discovery.Device) {
-	p := devices.NewPairing(w.ctx, w.app, d, func(d discovery.Device) {
-		w.devices.Pair(d)
-		w.ShowDevices()
-	})
-	w.show(p.View(), d.Name, w.ShowDevices)
-	p.Shown()
-	w.hide = p.Hidden
+// setDevice shows the active device's name and connection state on the
+// devices button, or only its icon while name is empty.
+func (w *Window) setDevice(name string, state mpc.State) {
+	if name == "" {
+		w.devicesButton.Clear()
+	} else {
+		w.devicesButton.Set(name, state)
+	}
+	w.bar.Refresh()
 }
 
 // ShowHome shows the home view.
