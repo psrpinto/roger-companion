@@ -5,7 +5,7 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 ## [Unreleased]
 
 ### Added
-- Roger lists the MPCs it finds on your network.
+- Roger lists the MPCs it finds on your network, from the Devices button next to Settings.
 - On macOS, Roger explains why it needs local network access before macOS asks for it, and how to turn it on in System Settings if it was refused. Settings › Permissions shows whether access is allowed.
 
 ### Changed

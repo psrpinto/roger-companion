@@ -13,6 +13,8 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/ui/view"
 )
 
 // NewView returns the Settings view. permissions is the Permissions section,
@@ -61,7 +63,7 @@ func NewView(a fyne.App, updates *Updates, permissions fyne.CanvasObject, back f
 	width := canvas.NewRectangle(color.Transparent)
 	width.SetMinSize(fyne.NewSize(180, 0))
 	sidebar := container.NewBorder(nil, nil, nil, widget.NewSeparator(), container.NewStack(width, container.New(layout.NewCustomPaddedLayout(0, 0, theme.Padding(), theme.Padding()), nav)))
-	return container.NewBorder(viewHeader(lang.L("Settings"), back), nil, sidebar, nil, content)
+	return container.NewBorder(view.Header(lang.L("Settings"), back), nil, sidebar, nil, content)
 }
 
 // section is a part of Settings, listed in its sidebar.
@@ -69,15 +71,6 @@ type section struct {
 	name string
 	icon fyne.Resource
 	view fyne.CanvasObject
-}
-
-// viewHeader is the top of a view: a back button and the view's name.
-func viewHeader(name string, back func()) fyne.CanvasObject {
-	backButton := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), back)
-	backButton.Importance = widget.LowImportance
-	heading := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	heading.SizeName = theme.SizeNameSubHeadingText
-	return container.NewHBox(backButton, heading)
 }
 
 // aboutView shows the version, the build, the licence and the source.

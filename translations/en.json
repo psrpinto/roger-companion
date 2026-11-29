@@ -26,6 +26,7 @@
     "Couldn't reach the local network: {{.Error}}": "Couldn't reach the local network: {{.Error}}",
     "Couldn't search the network: {{.Error}}": "Couldn't search the network: {{.Error}}",
     "Development": "Development",
+    "Devices": "Devices",
     "Download": "Download",
     "File": "File",
     "Installed": "Installed",

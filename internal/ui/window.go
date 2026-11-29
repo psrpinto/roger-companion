@@ -19,17 +19,22 @@ import (
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
+	"github.com/psrpinto/roger-companion/internal/ui/view"
 )
 
-// Window is the main window. It shows the home view (the devices, once the
+// Window is the main window. It shows the home view, the devices (once the
 // app may reach the local network), Settings or the release notes.
 type Window struct {
 	fyne.Window
-	app            fyne.App
-	updates        *settings.Updates
-	releases       []changelog.Release
-	body           *fyne.Container
-	home, settings fyne.CanvasObject
+	app                     fyne.App
+	updates                 *settings.Updates
+	releases                []changelog.Release
+	body                    *fyne.Container
+	home, devices, settings fyne.CanvasObject
+	// gate shows the devices once the app may reach the local network.
+	gate *permissions.Gate
+	// devicesShown is set once the devices have been shown.
+	devicesShown bool
 	// permissions is the Permissions section of Settings, or nil on systems
 	// that ask for none.
 	permissions *permissions.Status
@@ -40,8 +45,8 @@ type Window struct {
 	updateDot *canvas.Rectangle
 }
 
-// NewWindow creates the main window. changes is the app's CHANGELOG.md. The
-// window looks for devices until ctx is done.
+// NewWindow creates the main window. changes is the app's CHANGELOG.md. Once
+// the devices have been shown, the window looks for them until ctx is done.
 func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, changes string) *Window {
 	name := a.Metadata().Name
 	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
@@ -57,15 +62,17 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.updateDot.SetMinSize(fyne.NewSquareSize(8))
 	w.updateDot.CornerRadius = 4
 	settingsCorner := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
-	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settingsCorner), widget.NewSeparator())
+	devicesButton := widget.NewButtonWithIcon("", theme.ComputerIcon(), w.ShowDevices)
+	devicesButton.Importance = widget.LowImportance
+	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, container.NewHBox(devicesButton, settingsCorner)), widget.NewSeparator())
 
-	var gate *permissions.Gate
-	list := devices.New(ctx, func() { gate.Denied() })
-	gate = permissions.NewGate(ctx, a, list.View(), list.Start)
-	w.home = gate.View()
+	list := devices.New(ctx, func() { w.gate.Denied() })
+	w.gate = permissions.NewGate(ctx, a, list.View(), list.Start)
+	w.devices = container.NewBorder(view.Header(lang.L("Devices"), w.ShowHome), nil, nil, nil, w.gate.View())
+	w.home = container.NewStack()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
-		w.permissions = permissions.NewStatus(ctx, a, w.ShowHome)
+		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)
 		permissionsView = w.permissions.View()
 	}
 	w.settings = settings.NewView(a, updates, permissionsView, w.ShowHome)
@@ -94,7 +101,6 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 		fyne.NewMenu(lang.L("View"), w.backItem),
 	))
 	w.ShowHome()
-	gate.Start()
 	w.SetMaster()
 	w.Resize(fyne.NewSize(960, 640))
 	return w
@@ -112,6 +118,16 @@ func (w *Window) ShowSettings() {
 // so they include an update found since.
 func (w *Window) ShowReleaseNotes() {
 	w.show(settings.NewReleaseNotes(w.app.Metadata().Version, w.releases, w.updates, w.ShowSettings), w.ShowSettings)
+}
+
+// ShowDevices shows the devices. The first time, it checks for local network
+// access, which starts the search once the app has it.
+func (w *Window) ShowDevices() {
+	w.show(w.devices, w.ShowHome)
+	if !w.devicesShown {
+		w.devicesShown = true
+		w.gate.Start()
+	}
 }
 
 // ShowHome shows the home view.
