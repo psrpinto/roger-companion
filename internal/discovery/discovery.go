@@ -28,8 +28,10 @@ type Device struct {
 	// ID identifies the device: its device-instance-guid, or its instance
 	// name if it doesn't advertise one.
 	ID string
-	// Name is the name it advertises, e.g. "MPC X SE 1234567890".
+	// Name is the name it advertises, without the serial, e.g. "MPC X SE".
 	Name string
+	// Serial is its serial number, or empty if it doesn't advertise one.
+	Serial string
 	// Host is its host name, e.g. "mpc-x-se.local".
 	Host string
 }
@@ -65,8 +67,8 @@ func Browse(ctx context.Context, update func([]Device, error)) {
 func newDevice(instance, host string, txt []string) Device {
 	d := Device{ID: instance, Name: instance, Host: strings.TrimSuffix(host, ".")}
 	for _, field := range txt {
-		key, value, _ := strings.Cut(field, "=")
-		value = strings.Join(strings.Fields(value), " ")
+		key, raw, _ := strings.Cut(field, "=")
+		value := normalize(raw)
 		if value == "" {
 			continue
 		}
@@ -74,10 +76,19 @@ func newDevice(instance, host string, txt []string) Device {
 		case "device-instance-guid":
 			d.ID = value
 		case "device-name":
-			d.Name = value
+			// The model and the serial, separated by two spaces.
+			d.Name, d.Serial = value, ""
+			if model, serial, ok := strings.Cut(strings.TrimSpace(raw), "  "); ok && normalize(serial) != "" {
+				d.Name, d.Serial = normalize(model), normalize(serial)
+			}
 		}
 	}
 	return d
+}
+
+// normalize trims s and collapses its runs of white space.
+func normalize(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
 
 // parseTXT returns the fields of a TXT record in wire format: each one is a

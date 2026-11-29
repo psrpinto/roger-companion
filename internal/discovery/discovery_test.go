@@ -17,7 +17,14 @@ func TestNewDevice(t *testing.T) {
 			instance: "AA-BB-CC-DD-EE-FF-0001-MPC-X-SE--123",
 			host:     "mpc-x-se.local.",
 			txt:      []string{"device-name=MPC X SE  123", "device-product-id=Network MIDI", "device-instance-guid=GUID-1"},
-			want:     Device{ID: "GUID-1", Name: "MPC X SE 123", Host: "mpc-x-se.local"},
+			want:     Device{ID: "GUID-1", Name: "MPC X SE", Serial: "123", Host: "mpc-x-se.local"},
+		},
+		{
+			name:     "name without serial",
+			instance: "X",
+			host:     "studio.local",
+			txt:      []string{"device-name=Studio  "},
+			want:     Device{ID: "X", Name: "Studio", Host: "studio.local"},
 		},
 		{
 			name:     "no TXT fields",
