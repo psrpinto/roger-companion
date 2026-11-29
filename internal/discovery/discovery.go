@@ -21,9 +21,6 @@ const (
 	interval = 5 * time.Second
 	// timeout is how long each search waits for devices to answer.
 	timeout = 2 * time.Second
-	// missedRounds is how many searches in a row a device may miss before
-	// it's dropped.
-	missedRounds = 3
 )
 
 // Device is an MPC found on the network.
@@ -37,19 +34,23 @@ type Device struct {
 	Host string
 }
 
-// Browse looks for devices until ctx is done. After each search it calls
-// update with the devices found recently, sorted by name, and the search's
-// error, if any.
+// Browse looks for devices until ctx is done. It calls update with every
+// device found so far, sorted by name, as soon as one is found or changes, and
+// after each search with the search's error, if any. Devices aren't dropped
+// when they stop answering.
 func Browse(ctx context.Context, update func([]Device, error)) {
 	known := newSet()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		found, err := search(ctx)
+		err := search(ctx, func(d Device) {
+			if known.add(d) {
+				update(known.list(), nil)
+			}
+		})
 		if ctx.Err() != nil {
 			return
 		}
-		known.update(time.Now(), found)
 		update(known.list(), err)
 		select {
 		case <-ctx.Done():
@@ -95,35 +96,26 @@ func parseTXT(record []byte) []string {
 	return fields
 }
 
-// set is the devices seen recently.
-type set struct {
-	devices  map[string]Device
-	lastSeen map[string]time.Time
+// set is the devices found, by ID.
+type set map[string]Device
+
+func newSet() set {
+	return set{}
 }
 
-func newSet() *set {
-	return &set{devices: map[string]Device{}, lastSeen: map[string]time.Time{}}
-}
-
-// update records the devices found at now, and drops those that missed the
-// last missedRounds searches.
-func (s *set) update(now time.Time, found []Device) {
-	for _, d := range found {
-		s.devices[d.ID] = d
-		s.lastSeen[d.ID] = now
+// add records d, and reports whether it's new or changed.
+func (s set) add(d Device) bool {
+	if old, ok := s[d.ID]; ok && old == d {
+		return false
 	}
-	for id, seen := range s.lastSeen {
-		if now.Sub(seen) >= missedRounds*interval {
-			delete(s.devices, id)
-			delete(s.lastSeen, id)
-		}
-	}
+	s[d.ID] = d
+	return true
 }
 
 // list returns the devices sorted by name, then ID.
-func (s *set) list() []Device {
-	list := make([]Device, 0, len(s.devices))
-	for _, d := range s.devices {
+func (s set) list() []Device {
+	list := make([]Device, 0, len(s))
+	for _, d := range s {
 		list = append(list, d)
 	}
 	slices.SortFunc(list, func(a, b Device) int {

@@ -30,22 +30,21 @@ func Probe(ctx context.Context) error {
 	return err
 }
 
-func search(ctx context.Context) ([]Device, error) {
+func search(ctx context.Context, found func(Device)) error {
 	instances, err := browseInstances(ctx, timeout)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var found []Device
 	for _, inst := range instances {
 		d, ok, err := resolveInstance(ctx, inst)
 		if err != nil {
-			return found, err
+			return err
 		}
 		if ok {
-			found = append(found, d)
+			found(d)
 		}
 	}
-	return found, nil
+	return nil
 }
 
 // instance is a service instance found by browsing.
@@ -59,10 +58,14 @@ type instance struct {
 type browseState struct {
 	instances []instance
 	seen      map[string]bool
+	// batchDone is set by the last reply of a batch. mDNSResponder answers
+	// from its cache at once, in one batch.
+	batchDone bool
 	err       error
 }
 
-// browseInstances returns the instances of Service found within timeout.
+// browseInstances returns the instances of Service found by the first batch
+// of replies, or within timeout if none come sooner.
 func browseInstances(ctx context.Context, timeout time.Duration) ([]instance, error) {
 	state := &browseState{seen: map[string]bool{}}
 	h := cgo.NewHandle(state)
@@ -76,7 +79,7 @@ func browseInstances(ctx context.Context, timeout time.Duration) ([]instance, er
 	}
 	defer C.DNSServiceRefDeallocate(ref)
 
-	err := process(ctx, ref, time.Now().Add(timeout), func() bool { return state.err != nil })
+	err := process(ctx, ref, time.Now().Add(timeout), func() bool { return state.err != nil || state.batchDone })
 	if state.err != nil {
 		return nil, state.err
 	}
@@ -90,6 +93,7 @@ func browseReply(ctx C.uintptr_t, flags C.DNSServiceFlags, iface C.uint32_t, cod
 		state.err = dnssdError(code)
 		return
 	}
+	state.batchDone = flags&C.kDNSServiceFlagsMoreComing == 0
 	// A device on several interfaces is reported once per interface.
 	n := C.GoString(name)
 	if flags&C.kDNSServiceFlagsAdd == 0 || state.seen[n] {

@@ -3,7 +3,6 @@ package discovery
 import (
 	"slices"
 	"testing"
-	"time"
 )
 
 func TestNewDevice(t *testing.T) {
@@ -56,49 +55,37 @@ func TestParseTXT(t *testing.T) {
 }
 
 func TestSet(t *testing.T) {
-	start := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	round := func(n int) time.Time { return start.Add(time.Duration(n) * interval) }
 	a := Device{ID: "a", Name: "MPC One"}
 	b := Device{ID: "b", Name: "MPC Live"}
 	s := newSet()
 
-	s.update(round(0), []Device{a, b})
+	if !s.add(a) || !s.add(b) {
+		t.Fatal("a new device isn't reported")
+	}
 	assertIDs(t, s, "b", "a") // Sorted by name.
 
-	// b misses searches, and is dropped on its third miss.
-	for n := 1; n < missedRounds; n++ {
-		s.update(round(n), []Device{a})
-		assertIDs(t, s, "b", "a")
+	if s.add(a) {
+		t.Error("a device found again is reported")
 	}
-	s.update(round(missedRounds), []Device{a})
-	assertIDs(t, s, "a")
 
-	// A device that answers again is back, with what it advertises now.
+	// A device that advertises something new is updated.
 	renamed := Device{ID: "b", Name: "Studio"}
-	s.update(round(missedRounds+1), []Device{renamed})
+	if !s.add(renamed) {
+		t.Error("a renamed device isn't reported")
+	}
 	assertIDs(t, s, "a", "b")
 	if got := s.list()[1].Name; got != "Studio" {
 		t.Errorf("name = %q, want %q", got, "Studio")
 	}
-
-	// A failed search finds nothing; devices last a few rounds as before.
-	s.update(round(missedRounds+2), nil)
-	assertIDs(t, s, "a", "b")
 }
 
-func assertIDs(t *testing.T, s *set, want ...string) {
+func assertIDs(t *testing.T, s set, want ...string) {
 	t.Helper()
-	list := s.list()
 	var got []string
-	for _, d := range list {
+	for _, d := range s.list() {
 		got = append(got, d.ID)
 	}
-	if len(got) != len(want) {
+	if !slices.Equal(got, want) {
 		t.Fatalf("devices = %v, want %v", got, want)
-	}
-	for i := range got {
-		if got[i] != want[i] {
-			t.Fatalf("devices = %v, want %v", got, want)
-		}
 	}
 }

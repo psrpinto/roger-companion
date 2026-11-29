@@ -13,7 +13,7 @@ import (
 
 // Elsewhere the app sends mDNS queries and listens for the answers itself.
 
-func search(ctx context.Context) ([]Device, error) {
+func search(ctx context.Context, found func(Device)) error {
 	entries := make(chan *mdns.ServiceEntry, 16)
 	params := mdns.DefaultParams(Service)
 	params.Entries = entries
@@ -24,17 +24,16 @@ func search(ctx context.Context) ([]Device, error) {
 	params.DisableIPv6 = true
 	params.Logger = log.New(io.Discard, "", 0)
 
-	var found []Device
 	done := make(chan struct{})
 	go func() {
 		for e := range entries {
 			instance := strings.TrimSuffix(e.Name, "."+Service+".local.")
-			found = append(found, newDevice(instance, e.Host, e.InfoFields))
+			found(newDevice(instance, e.Host, e.InfoFields))
 		}
 		close(done)
 	}()
 	err := mdns.QueryContext(ctx, params)
 	close(entries)
 	<-done
-	return found, err
+	return err
 }
