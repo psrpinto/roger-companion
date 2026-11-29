@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"context"
 	"image/color"
 
 	"fyne.io/fyne/v2"
@@ -15,12 +16,13 @@ import (
 
 	"github.com/psrpinto/roger-companion/internal/changelog"
 	"github.com/psrpinto/roger-companion/internal/permission"
+	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
-// Window is the main window. It shows the home view, Settings, the release
-// notes or the permissions wizard.
+// Window is the main window. It shows the home view (the devices, once the
+// app may reach the local network), Settings or the release notes.
 type Window struct {
 	fyne.Window
 	app            fyne.App
@@ -31,16 +33,16 @@ type Window struct {
 	// permissions is the Permissions section of Settings, or nil on systems
 	// that ask for none.
 	permissions *permissions.Status
-	// back leaves the view shown, or is nil on the home view. leave, if not
-	// nil, cleans up after the view shown when another one replaces it.
-	back, leave func()
-	backItem    *fyne.MenuItem
+	// back leaves the view shown, or is nil on the home view.
+	back     func()
+	backItem *fyne.MenuItem
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
 }
 
-// NewWindow creates the main window. changes is the app's CHANGELOG.md.
-func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
+// NewWindow creates the main window. changes is the app's CHANGELOG.md. The
+// window looks for devices until ctx is done.
+func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, changes string) *Window {
 	name := a.Metadata().Name
 	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
 
@@ -57,10 +59,13 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 	settingsCorner := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
 	top := container.NewVBox(container.NewBorder(nil, nil, wordmark, settingsCorner), widget.NewSeparator())
 
-	w.home = layout.NewSpacer()
+	var gate *permissions.Gate
+	list := devices.New(ctx, func() { gate.Denied() })
+	gate = permissions.NewGate(ctx, a, list.View(), list.Start)
+	w.home = gate.View()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
-		w.permissions = permissions.NewStatus(a, func() { w.showWizard(w.ShowSettings, w.ShowSettings) })
+		w.permissions = permissions.NewStatus(ctx, a, w.ShowHome)
 		permissionsView = w.permissions.View()
 	}
 	w.settings = settings.NewView(a, updates, permissionsView, w.ShowHome)
@@ -88,12 +93,8 @@ func NewWindow(a fyne.App, updates *settings.Updates, changes string) *Window {
 		fyne.NewMenu(lang.L("File"), settingsItem),
 		fyne.NewMenu(lang.L("View"), w.backItem),
 	))
-	// The menu must exist before the first view shows.
-	if permissions.Needed(a) {
-		w.showWizard(w.ShowHome, nil)
-	} else {
-		w.ShowHome()
-	}
+	w.ShowHome()
+	gate.Start()
 	w.SetMaster()
 	w.Resize(fyne.NewSize(960, 640))
 	return w
@@ -105,14 +106,6 @@ func (w *Window) ShowSettings() {
 	if w.permissions != nil {
 		w.permissions.Refresh()
 	}
-}
-
-// showWizard shows the permissions wizard. done is called when the user
-// finishes or skips it, and back leaves it (nil if it can't be left).
-func (w *Window) showWizard(done, back func()) {
-	wizard := permissions.NewWizard(w.app, done)
-	w.show(wizard.View(), back)
-	w.leave = wizard.Stop
 }
 
 // ShowReleaseNotes shows the release notes. It builds them again each time,
@@ -138,10 +131,6 @@ func (w *Window) SetUpdateAvailable(available bool) {
 
 // show shows view. back leaves it, and is nil for the home view.
 func (w *Window) show(view fyne.CanvasObject, back func()) {
-	if w.leave != nil {
-		w.leave()
-		w.leave = nil
-	}
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
 	w.back = back

@@ -31,7 +31,7 @@ func main() {
 	a.Lifecycle().SetOnStopped(cancel)
 
 	updates := settings.NewUpdates(ctx, a)
-	w := ui.NewWindow(a, updates, changes)
+	w := ui.NewWindow(ctx, a, updates, changes)
 	updates.OnAvailable = w.SetUpdateAvailable
 	updates.OnReleaseNotes = w.ShowReleaseNotes
 	updates.Start()

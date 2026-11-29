@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Forget the permissions wizard, so the app shows it again when it next starts (macOS)"
+#MISE description="Forget that the app asked for local network access, so it explains and asks again when it next starts (macOS)"
 #MISE skip_if="{{ os() != 'macos' }}"
 set -euo pipefail
 
@@ -17,7 +17,7 @@ if pgrep -x "$APP_NAME" >/dev/null; then
   exit 1
 fi
 tmp=$(mktemp)
-jq 'del(."permissions.done", ."permissions.localNetwork.requested")' "$prefs" >"$tmp"
+jq 'del(."permissions.localNetwork.requested")' "$prefs" >"$tmp"
 mv "$tmp" "$prefs"
-echo "Reset the permissions wizard in $prefs."
+echo "Reset the local network request in $prefs."
 echo "macOS keeps its own answer: to reset it, remove $APP_NAME from System Settings › Privacy & Security › Local Network."
