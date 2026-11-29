@@ -35,7 +35,7 @@ fi
       makensis -V2 -INPUTCHARSET UTF8 \
         -DAPP_NAME="$APP_NAME" -DAPP_ID="$APP_ID" -DAPP_VERSION="$APP_VERSION" -DAPP_REPO="$APP_REPO" \
         -DEXE="$tmp/$APP_NAME.exe" -DOUTFILE="$PWD/$setup" \
-        packaging/windows/installer.nsi
+        .mise/installer.nsi
       chown "$HOST_UID:$HOST_GID" "$setup"
       rm -rf "$tmp"
     done
