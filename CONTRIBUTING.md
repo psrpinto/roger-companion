@@ -25,7 +25,7 @@ Packages are written to `dist/<version>/`, e.g. `dist/0.1.0/`.
 
 `package:macos` signs the app with the self-signed "Roger Code Signing" certificate, stored in `fnox.toml`. To package on your machine:
 
-1. Run `mise run release:import-cert` to import the certificate into your login keychain.
+1. Run `mise run dev:import-cert` to import the certificate into your login keychain.
 2. The first time you package, macOS asks for your login password. Click **Always Allow**.
 
 Never replace the certificate: macOS would treat the app as a different one, and users would have to grant its permissions again.
@@ -33,15 +33,15 @@ Never replace the certificate: macOS would treat the app as a different one, and
 ### Testing updates
 
 1. `APP_VERSION=0.0.9 mise run package:macos` (or another platform).
-2. `mise run release:serve 0.0.9`
-3. In another terminal, `mise run release:run-old`. On macOS it replaces `/Applications/Roger.app`.
+2. `mise run dev:updates:serve 0.0.9`
+3. In another terminal, `mise run dev:updates:run-old`. On macOS it replaces `/Applications/Roger.app`.
 4. Settings shows that 0.0.9 is ready to install. Click **Restart now**.
 
 To test other cases:
 
 - **Tampered update:** change a byte of a served package.
-- **Move now:** pass `--outside-applications` to `release:run-old`.
-- **Automatic check:** it runs at most once a day. Quit the app, run `mise run release:reset-check`, then relaunch it (or run `release:run-old` again). It checks about 2 s after it starts. To check straight away instead, click **Check now**.
+- **Move now:** pass `--outside-applications` to `dev:updates:run-old`.
+- **Automatic check:** it runs at most once a day. Quit the app, run `mise run dev:updates:reset-check`, then relaunch it (or run `dev:updates:run-old` again). It checks about 2 s after it starts. To check straight away instead, click **Check now**.
 
 ## Releasing
 

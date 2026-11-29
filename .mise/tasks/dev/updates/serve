@@ -14,6 +14,6 @@ fi
 mise run release:manifest --url "http://$addr" --key "$keys/test.key" --allow-missing "$v"
 
 echo
-echo "In another terminal, run \`mise run release:run-old\` to build an older version and update it from here."
+echo "In another terminal, run \`mise run dev:updates:run-old\` to build an older version and update it from here."
 # Loopback only: a LAN address would make macOS ask for Local Network access.
 miniserve --interfaces 127.0.0.1 --port "${addr#*:}" "dist/$v"

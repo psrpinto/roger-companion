@@ -8,7 +8,7 @@ set -euo pipefail
 # ad-hoc signature pins the exact build, so the app could never update.
 identity="Roger Code Signing"
 if ! security find-identity -p codesigning | grep -q "\"$identity\""; then
-  echo "error: the \"$identity\" certificate isn't in a keychain; run \`mise run release:import-cert\`" >&2
+  echo "error: the \"$identity\" certificate isn't in a keychain; run \`mise run dev:import-cert\`" >&2
   exit 1
 fi
 
