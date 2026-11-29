@@ -17,8 +17,8 @@ Packages are written to `dist/<version>/`, e.g. `dist/0.1.0/`.
 | Task | Host |
 |---|---|
 | `mise run package:macos` | macOS only (needs Xcode Command Line Tools) |
-| `mise run package:windows` | any, with Docker or Podman (zips and installers) |
-| `mise run package:linux` | any, with Docker or Podman |
+| `mise run package:windows` | any, with Docker (zips and installers) |
+| `mise run package:linux` | any, with Docker |
 | `mise run package` | all of the above (macOS skipped on other hosts) |
 
 ### macOS signing
