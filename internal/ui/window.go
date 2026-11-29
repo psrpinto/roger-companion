@@ -21,19 +21,16 @@ import (
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
-// Window is the main window. It shows the home view, the devices (once the
-// app may reach the local network), Settings or the release notes.
+// Window is the main window. It shows the home view, the devices, Settings or
+// the release notes.
 type Window struct {
 	fyne.Window
-	app                     fyne.App
-	updates                 *settings.Updates
-	releases                []changelog.Release
-	body                    *fyne.Container
-	home, devices, settings fyne.CanvasObject
-	// gate shows the devices once the app may reach the local network.
-	gate *permissions.Gate
-	// devicesShown is set once the devices have been shown.
-	devicesShown bool
+	app            fyne.App
+	updates        *settings.Updates
+	releases       []changelog.Release
+	body           *fyne.Container
+	home, settings fyne.CanvasObject
+	devices        *devices.Screen
 	// permissions is the Permissions section of Settings, or nil on systems
 	// that ask for none.
 	permissions *permissions.Status
@@ -79,9 +76,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(devicesButton, settingsCorner))
 	top := container.NewVBox(w.bar, widget.NewSeparator())
 
-	list := devices.New(ctx, func() { w.gate.Denied() })
-	w.gate = permissions.NewGate(ctx, a, list.View(), list.Start)
-	w.devices = w.gate.View()
+	w.devices = devices.New(ctx, a)
 	w.home = container.NewStack()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
@@ -136,11 +131,8 @@ func (w *Window) ShowReleaseNotes() {
 // ShowDevices shows the devices. The first time, it checks for local network
 // access, which starts the search once the app has it.
 func (w *Window) ShowDevices() {
-	w.show(w.devices, lang.L("Devices"), w.ShowHome)
-	if !w.devicesShown {
-		w.devicesShown = true
-		w.gate.Start()
-	}
+	w.show(w.devices.View(), lang.L("Devices"), w.ShowHome)
+	w.devices.Start()
 }
 
 // ShowHome shows the home view.

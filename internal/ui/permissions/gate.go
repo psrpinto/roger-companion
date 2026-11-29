@@ -12,8 +12,6 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
-	"fyne.io/fyne/v2/layout"
-	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/permission"
@@ -97,7 +95,7 @@ func (g *Gate) showIntro() {
 	cont.Importance = widget.HighImportance
 	g.showStep(
 		paragraph(lang.L("To connect to your MPC, {{.App}} needs access to your local network. macOS will ask you to allow it.", map[string]string{"App": g.app.Metadata().Name})),
-		container.NewHBox(layout.NewSpacer(), cont),
+		container.NewHBox(cont),
 	)
 }
 
@@ -174,14 +172,12 @@ func (g *Gate) openSettings() {
 	}
 }
 
-// showStep shows a step under the heading, at a width that suits reading.
+// showStep shows a step at a width that suits reading.
 func (g *Gate) showStep(content ...fyne.CanvasObject) {
-	title := widget.NewLabelWithStyle(lang.L("Allow local network access"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	title.SizeName = theme.SizeNameSubHeadingText
 	width := canvas.NewRectangle(color.Transparent)
 	width.SetMinSize(fyne.NewSize(440, 0))
-	column := container.NewVBox(append([]fyne.CanvasObject{title}, content...)...)
-	g.body.Objects = []fyne.CanvasObject{container.NewCenter(container.NewStack(width, column))}
+	column := container.NewVBox(content...)
+	g.body.Objects = []fyne.CanvasObject{container.NewHBox(container.NewStack(width, column))}
 	g.body.Refresh()
 }
 
