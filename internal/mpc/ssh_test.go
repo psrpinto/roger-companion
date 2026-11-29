@@ -89,6 +89,19 @@ func serve(t *testing.T, config *ssh.ServerConfig) string {
 // the connection closes when it returns.
 func serveWith(t *testing.T, config *ssh.ServerConfig, handle func(*ssh.ServerConn, <-chan ssh.NewChannel, <-chan *ssh.Request)) string {
 	t.Helper()
+	config.AddHostKey(hostKey(t))
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	serveOn(l, config, handle)
+	return l.Addr().String()
+}
+
+// hostKey returns a new host key for a test server.
+func hostKey(t *testing.T) ssh.Signer {
+	t.Helper()
 	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -97,12 +110,12 @@ func serveWith(t *testing.T, config *ssh.ServerConfig, handle func(*ssh.ServerCo
 	if err != nil {
 		t.Fatal(err)
 	}
-	config.AddHostKey(signer)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
+	return signer
+}
+
+// serveOn serves SSH with config on l until l is closed. Connections already
+// open stay open.
+func serveOn(l net.Listener, config *ssh.ServerConfig, handle func(*ssh.ServerConn, <-chan ssh.NewChannel, <-chan *ssh.Request)) {
 	go func() {
 		for {
 			c, err := l.Accept()
@@ -118,5 +131,4 @@ func serveWith(t *testing.T, config *ssh.ServerConfig, handle func(*ssh.ServerCo
 			}()
 		}
 	}()
-	return l.Addr().String()
 }

@@ -47,6 +47,32 @@ func TestConnectSSHOff(t *testing.T) {
 	expect(t, changes, Disconnected, ErrSSHOff)
 }
 
+func TestConnectSSHTurnedOff(t *testing.T) {
+	stop := make(chan struct{})
+	t.Cleanup(func() { close(stop) })
+	// Turning off the Developer Panel stops the SSH server from accepting
+	// connections, but the one open stays, and answers keepalives.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(hostKey(t))
+	loggedIn := make(chan struct{}, 1)
+	serveOn(l, config, func(_ *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request) {
+		go ssh.DiscardRequests(reqs)
+		go drain(chans)
+		loggedIn <- struct{}{}
+		<-stop
+	})
+	changes := start(t, l.Addr().String())
+	expect(t, changes, Connecting, nil)
+	expect(t, changes, Connected, nil)
+	<-loggedIn
+	l.Close()
+	expect(t, changes, Disconnected, ErrSSHOff)
+}
+
 func TestConnectNoAnswer(t *testing.T) {
 	stop := make(chan struct{})
 	t.Cleanup(func() { close(stop) })

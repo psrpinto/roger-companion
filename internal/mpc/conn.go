@@ -57,7 +57,7 @@ func connect(ctx context.Context, addr string, tm timing, update func(State, err
 		c, err := dial(ctx, addr)
 		if err == nil {
 			update(Connected, nil)
-			err = hold(ctx, c, tm)
+			err = hold(ctx, c, addr, tm)
 			c.Close()
 		}
 		if ctx.Err() != nil {
@@ -73,8 +73,8 @@ func connect(ctx context.Context, addr string, tm timing, update func(State, err
 }
 
 // hold keeps c open until ctx is done, the MPC closes it or stops answering,
-// and returns why it ended.
-func hold(ctx context.Context, c *ssh.Client, tm timing) error {
+// or SSH is turned off at addr, and returns why it ended.
+func hold(ctx context.Context, c *ssh.Client, addr string, tm timing) error {
 	closed := make(chan error, 1)
 	go func() { closed <- c.Wait() }()
 	ticker := time.NewTicker(tm.keepalive)
@@ -92,8 +92,27 @@ func hold(ctx context.Context, c *ssh.Client, tm timing) error {
 			if err := keepalive(c, tm.answer); err != nil {
 				return err
 			}
+			if !listening(ctx, addr, tm.answer) {
+				return ErrSSHOff
+			}
 		}
 	}
+}
+
+// listening says whether the MPC still accepts connections at addr. Turning
+// off the Developer Panel stops the SSH server, but the logins it served
+// stay open and keep answering, so only a new connection tells. Anything but
+// a refusal counts as listening: keepalive tells whether the MPC answers.
+func listening(ctx context.Context, addr string, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", addr)
+	if err != nil {
+		return !refused(err)
+	}
+	conn.Close()
+	return true
 }
 
 // keepalive checks that the MPC answers on c within timeout. Any answer will
