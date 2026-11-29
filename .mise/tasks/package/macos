@@ -31,8 +31,10 @@ for arch in amd64 arm64; do
   codesign --force --options runtime --sign "$identity" "dist/macos-$arch/$APP_NAME.app"
   # Installed copies update from this tarball (Go can't read a DMG). No
   # AppleDouble files: the bundle's signature doesn't cover them.
-  COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$out/$APP_NAME-$APP_VERSION-macos-$arch.app.tar.gz" -C "dist/macos-$arch" "$APP_NAME.app"
+  COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "$out/$APP_NAME-macos-$arch.app.tar.gz" -C "dist/macos-$arch" "$APP_NAME.app"
+  # The DMG's name has no version, so the install guide can link to
+  # releases/latest/download/<name>.
   ln -s /Applications "dist/macos-$arch/Applications"
-  hdiutil create -volname "$APP_NAME" -srcfolder "dist/macos-$arch" -format UDZO -ov "$out/$APP_NAME-$APP_VERSION-macos-$arch.dmg"
+  hdiutil create -volname "$APP_NAME" -srcfolder "dist/macos-$arch" -format UDZO -ov "$out/$APP_NAME-macos-$arch.dmg"
   rm -rf "dist/macos-$arch"
 done

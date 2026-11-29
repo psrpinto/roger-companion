@@ -25,7 +25,7 @@ if [[ "$(uname)" == Darwin ]]; then
     dest=$keys
   fi
   rm -rf "${dest:?}/$APP_NAME.app"
-  tar -xzf "dist/$APP_VERSION/$APP_NAME-$APP_VERSION-macos-$arch.app.tar.gz" -C "$dest"
+  tar -xzf "dist/$APP_VERSION/$APP_NAME-macos-$arch.app.tar.gz" -C "$dest"
   exe="$dest/$APP_NAME.app/Contents/MacOS/$APP_NAME"
 else
   mise run fyneapp

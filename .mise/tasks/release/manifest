@@ -16,9 +16,9 @@ assets='{}'
 for platform in darwin-amd64 darwin-arm64 windows-amd64 windows-arm64 linux-amd64 linux-arm64; do
   arch="${platform#*-}"
   case "$platform" in
-    darwin-*) file="$APP_NAME-$v-macos-$arch.app.tar.gz" ;;
-    windows-*) file="$APP_NAME-$v-$platform.zip" ;;
-    linux-*) file="$APP_NAME-$v-$platform.tar.xz" ;;
+    darwin-*) file="$APP_NAME-macos-$arch.app.tar.gz" ;;
+    windows-*) file="$APP_NAME-$platform.zip" ;;
+    linux-*) file="$APP_NAME-$platform.tar.xz" ;;
   esac
   if [[ ! -f "$dir/$file" ]]; then
     if [[ "${usage_allow_missing:-}" == true ]]; then
