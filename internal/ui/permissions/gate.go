@@ -170,17 +170,26 @@ func (g *Gate) openSettings() {
 	}
 }
 
-// showStep shows a step under the heading, at a width that suits reading.
+// showStep shows a step under the heading.
 func (g *Gate) showStep(content ...fyne.CanvasObject) {
-	title := widget.NewLabelWithStyle(lang.L("Allow local network access"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	title.SizeName = theme.SizeNameSubHeadingText
-	width := canvas.NewRectangle(color.Transparent)
-	width.SetMinSize(fyne.NewSize(440, 0))
-	column := container.NewVBox(append([]fyne.CanvasObject{title}, content...)...)
-	g.body.Objects = []fyne.CanvasObject{container.NewCenter(container.NewStack(width, column))}
+	g.body.Objects = []fyne.CanvasObject{newStep(lang.L("Allow local network access"), content...)}
 	g.body.Refresh()
 }
 
+// stepWidth is the width of a step's column, which suits reading.
+const stepWidth = 440
+
+// newStep shows content under the heading title, centred in a column.
+func newStep(title string, content ...fyne.CanvasObject) fyne.CanvasObject {
+	heading := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	heading.SizeName = theme.SizeNameSubHeadingText
+	width := canvas.NewRectangle(color.Transparent)
+	width.SetMinSize(fyne.NewSize(stepWidth, 0))
+	column := container.NewVBox(append([]fyne.CanvasObject{heading}, content...)...)
+	return container.NewCenter(container.NewStack(width, column))
+}
+
+// paragraph is text that wraps at the step's width.
 func paragraph(text string) *widget.Label {
 	l := widget.NewLabel(text)
 	l.Wrapping = fyne.TextWrapWord

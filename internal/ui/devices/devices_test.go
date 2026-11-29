@@ -21,18 +21,26 @@ var (
 
 func TestPair(t *testing.T) {
 	a := test.NewTempApp(t)
-	s := New(context.Background(), a)
+	var requested []discovery.Device
+	s := New(context.Background(), a, func(d discovery.Device) { requested = append(requested, d) })
 	s.update([]discovery.Device{live, xse}, nil)
 	assertOthers(t, s, live, xse)
 
-	// The Pair button pairs, and the first device paired is active.
+	// The Pair button starts pairing, which pairs only once it's done.
 	test.Tap(findButton(t, s.othersBox, lang.L("Pair")))
+	if !slices.Equal(requested, []discovery.Device{live}) {
+		t.Fatalf("pairing started for %+v, want %+v", requested, live)
+	}
+	assertPaired(t, s)
+
+	// The first device paired is active.
+	s.Pair(live)
 	assertPaired(t, s, live)
 	assertOthers(t, s, xse)
 	assertActive(t, s, live.ID)
 
 	// Later ones aren't.
-	s.pair(xse)
+	s.Pair(xse)
 	assertPaired(t, s, live, xse)
 	assertActive(t, s, live.ID)
 
@@ -40,7 +48,7 @@ func TestPair(t *testing.T) {
 	assertActive(t, s, xse.ID)
 
 	// Restarted, it remembers them, listed while they're off.
-	s = New(context.Background(), a)
+	s = New(context.Background(), a, nil)
 	assertPaired(t, s, live, xse)
 	assertActive(t, s, xse.ID)
 	assertOthers(t, s)
@@ -48,10 +56,10 @@ func TestPair(t *testing.T) {
 
 func TestForget(t *testing.T) {
 	a := test.NewTempApp(t)
-	s := New(context.Background(), a)
+	s := New(context.Background(), a, nil)
 	s.update([]discovery.Device{one, xse}, nil)
-	s.pair(one)
-	s.pair(xse)
+	s.Pair(one)
+	s.Pair(xse)
 
 	// Each paired device has its own Forget button; the second is xse's.
 	test.Tap(findButtons(t, s.content, lang.L("Forget"))[1])
@@ -64,14 +72,14 @@ func TestForget(t *testing.T) {
 	assertPaired(t, s)
 	assertActive(t, s, "")
 
-	s = New(context.Background(), a)
+	s = New(context.Background(), a, nil)
 	assertPaired(t, s)
 	assertActive(t, s, "")
 }
 
 func TestFoundStayListed(t *testing.T) {
 	a := test.NewTempApp(t)
-	s := New(context.Background(), a)
+	s := New(context.Background(), a, nil)
 	s.update([]discovery.Device{xse, live}, nil)
 	// A later search, e.g. on the next visit, that misses them keeps them.
 	s.update([]discovery.Device{one}, nil)
@@ -80,15 +88,15 @@ func TestFoundStayListed(t *testing.T) {
 
 func TestPairedRenamed(t *testing.T) {
 	a := test.NewTempApp(t)
-	s := New(context.Background(), a)
-	s.pair(xse)
+	s := New(context.Background(), a, nil)
+	s.Pair(xse)
 
 	renamed := discovery.Device{ID: xse.ID, Name: "Studio", Host: "studio.local"}
 	s.update([]discovery.Device{renamed}, nil)
 	assertPaired(t, s, renamed)
 	assertOthers(t, s)
 
-	s = New(context.Background(), a)
+	s = New(context.Background(), a, nil)
 	assertPaired(t, s, renamed)
 }
 

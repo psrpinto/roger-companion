@@ -1,6 +1,7 @@
 // Package devices is the Devices screen: the MPCs the user paired, one of
-// them active, and the others found on the network, to pair. Pairing only
-// remembers a device; nothing changes on it.
+// them active, and the others found on the network, to pair. Pairing guides
+// the user until the app can log in to a device, then remembers it; nothing
+// changes on it.
 package devices
 
 import (
@@ -49,6 +50,8 @@ type Screen struct {
 	// then the steps to allow it.
 	gate    *permissions.Gate
 	content fyne.CanvasObject
+	// onPair pairs a device found.
+	onPair func(discovery.Device)
 
 	// The rest is only used on the UI goroutine.
 	found []discovery.Device
@@ -60,11 +63,13 @@ type Screen struct {
 	pairedBox, othersBox *fyne.Container
 }
 
-// New returns the screen. Searches stop when ctx is done.
-func New(ctx context.Context, a fyne.App) *Screen {
+// New returns the screen. Its Pair buttons call onPair, which pairs the device
+// with Pair once the app can log in to it. Searches stop when ctx is done.
+func New(ctx context.Context, a fyne.App, onPair func(discovery.Device)) *Screen {
 	s := &Screen{
 		ctx:       ctx,
 		prefs:     a.Preferences(),
+		onPair:    onPair,
 		status:    widget.NewLabel(lang.L("Looking for MPCs…")),
 		pairedBox: container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
 		othersBox: container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
@@ -161,8 +166,8 @@ func (s *Screen) update(devices []discovery.Device, err error) {
 	s.render()
 }
 
-// pair remembers d. The first device paired becomes the active one.
-func (s *Screen) pair(d discovery.Device) {
+// Pair remembers d. The first device paired becomes the active one.
+func (s *Screen) Pair(d discovery.Device) {
 	if indexOf(s.paired, d.ID) >= 0 {
 		return
 	}
@@ -220,7 +225,7 @@ func (s *Screen) render() {
 
 	var others []fyne.CanvasObject
 	for _, d := range s.others() {
-		pair := widget.NewButton(lang.L("Pair"), func() { s.pair(d) })
+		pair := widget.NewButton(lang.L("Pair"), func() { s.onPair(d) })
 		others = append(others, deviceCard(d, container.NewBorder(nil, nil, nil, pair)))
 	}
 	showCards(s.othersBox, others, s.status)

@@ -15,16 +15,18 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/changelog"
+	"github.com/psrpinto/roger-companion/internal/discovery"
 	"github.com/psrpinto/roger-companion/internal/permission"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
 )
 
-// Window is the main window. It shows the home view, the devices, Settings or
-// the release notes.
+// Window is the main window. It shows the home view, the devices, pairing,
+// Settings or the release notes.
 type Window struct {
 	fyne.Window
+	ctx            context.Context
 	app            fyne.App
 	updates        *settings.Updates
 	releases       []changelog.Release
@@ -34,6 +36,8 @@ type Window struct {
 	// permissions is the Permissions section of Settings, or nil on systems
 	// that ask for none.
 	permissions *permissions.Status
+	// hide stops what the view shown does while it shows, if anything.
+	hide func()
 	// back leaves the view shown, or is nil on the home view.
 	back     func()
 	backItem *fyne.MenuItem
@@ -51,7 +55,7 @@ type Window struct {
 // done.
 func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, changes string) *Window {
 	name := a.Metadata().Name
-	w := &Window{Window: a.NewWindow(name), app: a, updates: updates, releases: changelog.Parse(changes)}
+	w := &Window{Window: a.NewWindow(name), ctx: ctx, app: a, updates: updates, releases: changelog.Parse(changes)}
 
 	w.wordmark = widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	w.wordmark.SizeName = theme.SizeNameHeadingText
@@ -77,7 +81,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(devicesButton, settingsCorner))
 	top := container.NewVBox(w.bar, widget.NewSeparator())
 
-	w.devices = devices.New(ctx, a)
+	w.devices = devices.New(ctx, a, w.ShowPairing)
 	w.home = container.NewStack()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
@@ -134,6 +138,19 @@ func (w *Window) ShowReleaseNotes() {
 func (w *Window) ShowDevices() {
 	w.show(w.devices.View(), lang.L("Devices"), w.ShowHome)
 	w.devices.Shown()
+	w.hide = w.devices.Hidden
+}
+
+// ShowPairing shows the steps that pair d, which check d until the app can
+// log in to it, then pair it and show the devices.
+func (w *Window) ShowPairing(d discovery.Device) {
+	p := devices.NewPairing(w.ctx, w.app, d, func(d discovery.Device) {
+		w.devices.Pair(d)
+		w.ShowDevices()
+	})
+	w.show(p.View(), d.Name, w.ShowDevices)
+	p.Shown()
+	w.hide = p.Hidden
 }
 
 // ShowHome shows the home view.
@@ -154,7 +171,10 @@ func (w *Window) SetUpdateAvailable(available bool) {
 // show shows view, named name in the top bar. back leaves it, and is nil for
 // the home view, which shows the wordmark instead.
 func (w *Window) show(view fyne.CanvasObject, name string, back func()) {
-	w.devices.Hidden()
+	if w.hide != nil {
+		w.hide()
+		w.hide = nil
+	}
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
 	w.titleName.SetText(name)
