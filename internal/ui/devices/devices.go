@@ -50,6 +50,9 @@ const (
 var (
 	// connect keeps the app logged in to an MPC. Tests replace it.
 	connect = mpc.Connect
+	// connectingDelay is how long the home view waits before it says the app
+	// is connecting, so a quick connection doesn't flash it. Tests replace it.
+	connectingDelay = time.Second
 	// do runs a pairing's or the connection's update on the UI goroutine.
 	// Tests replace it to run updates on theirs.
 	do = fyne.Do
@@ -75,6 +78,8 @@ type Screen struct {
 	// onStatus is told the active device's name and connection state, or
 	// an empty name while none is active.
 	onStatus func(name string, state mpc.State)
+	// onOpen opens the screen, from the home view.
+	onOpen func()
 
 	// The rest is only used on the UI goroutine.
 	found []discovery.Device
@@ -98,11 +103,15 @@ type Screen struct {
 	// byAddress pairs a device the search doesn't find, by the address typed
 	// in address, with the name typed in addressName, if any. addressNote
 	// says why the address can't be paired.
-	byAddress   fyne.CanvasObject
-	addressName *widget.Entry
-	address     *widget.Entry
-	addressPair *widget.Button
-	addressNote *widget.Label
+	// home is the home view, and homeActivity its spinner while the app
+	// connects.
+	home         *fyne.Container
+	homeActivity *widget.Activity
+	byAddress    fyne.CanvasObject
+	addressName  *widget.Entry
+	address      *widget.Entry
+	addressPair  *widget.Button
+	addressNote  *widget.Label
 	// manual is the device being paired by its address, or nil.
 	manual *discovery.Device
 }
@@ -115,24 +124,30 @@ type connection struct {
 	stop  context.CancelFunc
 	state mpc.State
 	err   error
+	// slow is set once the app has been connecting for connectingDelay.
+	slow bool
 }
 
 // New returns the screen, and connects to the active device, if any.
-// onStatus is told each change to the active device or its connection. The
-// connection, searches and pairings stop when ctx is done.
-func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.State)) *Screen {
+// onStatus is told each change to the active device or its connection, and
+// onOpen opens the screen from the home view. The connection, searches and
+// pairings stop when ctx is done.
+func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.State), onOpen func()) *Screen {
 	s := &Screen{
-		ctx:        ctx,
-		app:        a,
-		prefs:      a.Preferences(),
-		onStatus:   onStatus,
-		pairings:   map[string]*pairing{},
-		names:      map[string]string{},
-		rename:     widget.NewEntry(),
-		checkEvery: checkInterval,
-		status:     widget.NewLabel(lang.L("Looking for MPCs…")),
-		pairedBox:  container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
-		othersBox:  container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		ctx:          ctx,
+		app:          a,
+		prefs:        a.Preferences(),
+		onStatus:     onStatus,
+		onOpen:       onOpen,
+		home:         container.NewStack(),
+		homeActivity: widget.NewActivity(),
+		pairings:     map[string]*pairing{},
+		names:        map[string]string{},
+		rename:       widget.NewEntry(),
+		checkEvery:   checkInterval,
+		status:       widget.NewLabel(lang.L("Looking for MPCs…")),
+		pairedBox:    container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		othersBox:    container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
 	}
 	if data := s.prefs.String(pairedKey); data != "" {
 		if err := json.Unmarshal([]byte(data), &s.paired); err != nil {
@@ -380,6 +395,19 @@ func (s *Screen) connectActive() {
 		host := s.paired[i].Host
 		ctx, stop := context.WithCancel(s.ctx)
 		s.conn = connection{host: host, stop: stop, state: mpc.Connecting}
+		delay, do := connectingDelay, do
+		go func() {
+			select {
+			case <-ctx.Done():
+			case <-time.After(delay):
+				do(func() {
+					if ctx.Err() == nil {
+						s.conn.slow = true
+						s.renderHome()
+					}
+				})
+			}
+		}()
 		go connect(ctx, host, func(state mpc.State, err error) {
 			do(func() {
 				// Done means another device is active now.
@@ -429,8 +457,10 @@ func (s *Screen) others() []discovery.Device {
 	})
 }
 
-// render lists the paired devices and the others.
+// render lists the paired devices and the others, and shows on the home view
+// how to get connected.
 func (s *Screen) render() {
+	s.renderHome()
 	var paired []fyne.CanvasObject
 	for _, d := range s.paired {
 		paired = append(paired, s.pairedCard(d))

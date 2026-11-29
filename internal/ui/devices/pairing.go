@@ -111,12 +111,7 @@ func (p *pairing) steps(app string) []fyne.CanvasObject {
 	case checking:
 	case developerPanel:
 		title = lang.L("Turn on the Developer Panel")
-		note := paragraph(lang.L("With the Developer Panel on, anyone on your network can log in to your MPC."))
-		note.Importance = widget.LowImportance
-		text = []fyne.CanvasObject{
-			paragraph(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.", names)),
-			note,
-		}
+		text = developerPanelText(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.", names))
 	case keysOnly:
 		title = lang.L("Can't connect")
 		text = []fyne.CanvasObject{paragraph(lang.L("{{.Name}} only accepts SSH keys, which {{.App}} can't use yet.", names))}
@@ -132,6 +127,14 @@ func (p *pairing) steps(app string) []fyne.CanvasObject {
 		steps = append(steps, problem)
 	}
 	return steps
+}
+
+// developerPanelText is how to turn on the Developer Panel, told by text, and
+// what turning it on means.
+func developerPanelText(text string) []fyne.CanvasObject {
+	note := paragraph(lang.L("With the Developer Panel on, anyone on your network can log in to your MPC."))
+	note.Importance = widget.LowImportance
+	return []fyne.CanvasObject{paragraph(text), note}
 }
 
 // paragraph is text that wraps at the card's width.

@@ -91,6 +91,61 @@ func TestConnectionState(t *testing.T) {
 	}
 }
 
+func TestHome(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	app := h.app.Metadata().Name
+	names := map[string]any{"App": app, "Name": xse.Name}
+
+	// Nothing paired: how to pair one, from Devices.
+	assertLabel(t, s.Home(), lang.L("Connect your MPC"))
+	test.Tap(findButton(t, s.Home(), lang.L("Open Devices")))
+	if h.opened != 1 {
+		t.Fatalf("opened %d times, want 1", h.opened)
+	}
+
+	// A quick connection isn't announced; a slow one is.
+	connectingDelay = 0
+	s.pair(xse)
+	c := h.connected(xse.Host)
+	if hasLabel(s.Home(), lang.L("Connecting to {{.Name}}…", names)) {
+		t.Error("connecting shown at once")
+	}
+	h.runUI()
+	assertLabel(t, s.Home(), lang.L("Connecting to {{.Name}}…", names))
+	if hasButton(s.Home(), lang.L("Open Devices")) {
+		t.Error("Open Devices shown while connecting")
+	}
+
+	for _, tt := range []struct {
+		err  error
+		want string
+	}{
+		{mpc.ErrSSHOff, lang.L("Turn on the Developer Panel")},
+		{mpc.ErrNeedsKey, lang.L("Can't connect to {{.Name}}", names)},
+		{context.DeadlineExceeded, lang.L("Can't reach {{.Name}}", names)},
+	} {
+		c.update(mpc.Disconnected, tt.err)
+		h.runUI()
+		assertLabel(t, s.Home(), tt.want)
+		findButton(t, s.Home(), lang.L("Open Devices"))
+	}
+
+	// Connected: nothing to say.
+	c.update(mpc.Connected, nil)
+	h.runUI()
+	if objects := test.LaidOutObjects(s.Home()); len(objects) != 1 {
+		t.Fatalf("home shows %d objects once connected, want none", len(objects)-1)
+	}
+
+	// Forgetting the active device leaves none connected.
+	s.pair(one)
+	s.forget(xse.ID)
+	assertLabel(t, s.Home(), lang.L("Make one of your paired MPCs active in Devices."))
+	s.forget(one.ID)
+	assertLabel(t, s.Home(), lang.L("Connect your MPC"))
+}
+
 func TestForget(t *testing.T) {
 	h := newHarness(t)
 	s := h.screen()
@@ -158,6 +213,8 @@ type harness struct {
 	conns chan fakeConn
 	// ui receives the updates to run on the UI goroutine.
 	ui chan func()
+	// opened counts the times the home view opened the screen.
+	opened int
 	// status is the last thing onStatus was told.
 	status struct {
 		name  string
@@ -176,8 +233,10 @@ func newHarness(t *testing.T) *harness {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	h := &harness{t: t, ctx: ctx, app: test.NewTempApp(t), checks: make(chan error), conns: make(chan fakeConn, 8), ui: make(chan func(), 8)}
-	oldCheck, oldConnect, oldDo := check, connect, do
-	t.Cleanup(func() { check, connect, do = oldCheck, oldConnect, oldDo })
+	oldCheck, oldConnect, oldDo, oldDelay := check, connect, do, connectingDelay
+	t.Cleanup(func() { check, connect, do, connectingDelay = oldCheck, oldConnect, oldDo, oldDelay })
+	// Only TestHome waits for the home view to say it's connecting.
+	connectingDelay = time.Hour
 	check = func(ctx context.Context, string string) error {
 		select {
 		case err := <-h.checks:
@@ -197,7 +256,7 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) screen() *Screen {
 	s := New(h.ctx, h.app, func(name string, state mpc.State) {
 		h.status.name, h.status.state = name, state
-	})
+	}, func() { h.opened++ })
 	s.visit = h.ctx
 	s.checkEvery = time.Millisecond
 	return s
@@ -268,6 +327,15 @@ func assertLabel(t *testing.T, in fyne.CanvasObject, text string) {
 func hasLabel(in fyne.CanvasObject, text string) bool {
 	for _, o := range test.LaidOutObjects(in) {
 		if l, ok := o.(*widget.Label); ok && l.Text == text {
+			return true
+		}
+	}
+	return false
+}
+
+func hasButton(in fyne.CanvasObject, label string) bool {
+	for _, o := range test.LaidOutObjects(in) {
+		if b, ok := o.(*widget.Button); ok && b.Text == label {
 			return true
 		}
 	}
