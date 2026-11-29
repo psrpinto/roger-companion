@@ -10,9 +10,11 @@ The app isn't signed with a paid Apple certificate, so macOS blocks it the first
 
 ### Windows
 
-Download for [x64](https://github.com/psrpinto/roger-companion/releases/latest/download/Roger-windows-amd64.zip) or [Arm](https://github.com/psrpinto/roger-companion/releases/latest/download/Roger-windows-arm64.zip) (Windows 10 or later), and extract it to a folder you can write to without being an administrator, such as `%LOCALAPPDATA%\Programs`. In Program Files it can't update itself.
+Download the installer for [x64](https://github.com/psrpinto/roger-companion/releases/latest/download/Roger-windows-amd64-setup.exe) or [Arm](https://github.com/psrpinto/roger-companion/releases/latest/download/Roger-windows-arm64-setup.exe) (Windows 10 or later) and run it. It installs the app for your user only, without asking for administrator rights.
 
-The app isn't signed, so the first time you open it Windows shows **Windows protected your PC**. Click **More info**, then **Run anyway**. You only do this once.
+The installer isn't signed, so Windows shows **Windows protected your PC**. Click **More info**, then **Run anyway**. You only do this once.
+
+To use the app without installing it, download the [x64](https://github.com/psrpinto/roger-companion/releases/latest/download/Roger-windows-amd64.zip) or [Arm](https://github.com/psrpinto/roger-companion/releases/latest/download/Roger-windows-arm64.zip) zip instead, and extract it to a folder you can write to without being an administrator, such as `%LOCALAPPDATA%\Programs`. In Program Files it can't update itself.
 
 ### Linux
 

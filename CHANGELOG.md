@@ -4,6 +4,9 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+- A Windows installer. It installs the app for your user, adds it to the Start menu, and lets you uninstall it from Settings › Apps.
+
 ### Changed
 - A new look: dark graphite with a red accent, or a light version when your computer uses light mode.
 

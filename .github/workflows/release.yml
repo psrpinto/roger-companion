@@ -87,7 +87,7 @@ jobs:
 
           ## First time installing?
 
-          See [Install]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install). macOS and Windows warn you the first time you open $APP_NAME. That's expected, and it happens only once.
+          See [Install]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#install). macOS warns you the first time you open $APP_NAME, and Windows when you run its installer. That's expected, and it happens only once.
           EOF
       - uses: actions/download-artifact@v8
         with:

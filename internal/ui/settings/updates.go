@@ -74,8 +74,13 @@ func NewUpdates(ctx context.Context, app fyne.App) *Updates {
 	install, err := update.CurrentInstall()
 	if err != nil {
 		fyne.LogError("unknown installation, updates can only be downloaded", err)
-	} else if err := install.Cleanup(); err != nil {
-		fyne.LogError("failed to clean up after the last update", err)
+	} else {
+		if err := install.Cleanup(); err != nil {
+			fyne.LogError("failed to clean up after the last update", err)
+		}
+		if err := install.RecordVersion(meta.ID, meta.Version); err != nil {
+			fyne.LogError("failed to record the version for Windows", err)
+		}
 	}
 
 	keys, err := update.TrustedKeys()

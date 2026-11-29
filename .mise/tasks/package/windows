@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Package the Windows app (amd64, arm64) into dist/<version>/ (needs Docker)"
+#MISE description="Package the Windows app (amd64, arm64) into zips and installers in dist/<version>/ (needs Docker)"
 #MISE depends=["fyneapp"]
 set -euo pipefail
 
@@ -7,10 +7,36 @@ set -euo pipefail
 # than go.mod requires, so let Go download the pinned toolchain. fyne-cross
 # always writes to ./fyne-cross, so move the archives into dist/<version>/.
 # Their names have no version, so the install guide can link to
-# releases/latest/download/<name>.
+# releases/latest/download/<name>. Installed copies update from the zip.
 fyne-cross windows -arch=amd64,arm64 -env GOTOOLCHAIN=auto
-mkdir -p "dist/$APP_VERSION"
+out="dist/$APP_VERSION"
+mkdir -p "$out"
 for arch in amd64 arm64; do
-  mv "fyne-cross/dist/windows-$arch/$APP_NAME.exe.zip" "dist/$APP_VERSION/$APP_NAME-windows-$arch.zip"
+  mv "fyne-cross/dist/windows-$arch/$APP_NAME.exe.zip" "$out/$APP_NAME-windows-$arch.zip"
 done
 rm -rf fyne-cross
+
+# The installers are built with NSIS in Docker too: mise can't install it.
+engine=docker
+if ! command -v docker >/dev/null && command -v podman >/dev/null; then
+  engine=podman
+fi
+"$engine" run --rm -v "$PWD:/src" -w /src \
+  -e APP_NAME -e APP_ID -e APP_VERSION -e APP_REPO -e DEBIAN_FRONTEND=noninteractive \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+  debian:13-slim sh -euc '
+    apt-get update -qq
+    apt-get install -qq --no-install-recommends nsis unzip >/dev/null
+    out="dist/$APP_VERSION"
+    for arch in amd64 arm64; do
+      tmp=$(mktemp -d)
+      unzip -q "$out/$APP_NAME-windows-$arch.zip" -d "$tmp"
+      setup="$out/$APP_NAME-windows-$arch-setup.exe"
+      makensis -V2 -INPUTCHARSET UTF8 \
+        -DAPP_NAME="$APP_NAME" -DAPP_ID="$APP_ID" -DAPP_VERSION="$APP_VERSION" -DAPP_REPO="$APP_REPO" \
+        -DEXE="$tmp/$APP_NAME.exe" -DOUTFILE="$PWD/$setup" \
+        packaging/windows/installer.nsi
+      chown "$HOST_UID:$HOST_GID" "$setup"
+      rm -rf "$tmp"
+    done
+  '
