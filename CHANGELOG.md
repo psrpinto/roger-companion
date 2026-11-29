@@ -4,6 +4,8 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.0.6] - 2026-11-29
+
 ### Added
 - A Windows installer. It installs the app for your user, adds it to the Start menu, and lets you uninstall it from Settings › Apps.
 
