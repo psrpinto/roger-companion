@@ -1,5 +1,6 @@
 // Package devices is the Devices screen: the MPCs the user paired, one of
-// them active, and the others found on the network, to pair. Pairing guides
+// them active, and the others found on the network, to pair, or paired by
+// their address when the network doesn't let them be found. Pairing guides
 // the user on the device's card until the app can log in to it, then
 // remembers it; nothing changes on it. The app stays connected to the active
 // device.
@@ -11,9 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"image/color"
+	"net"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -38,6 +41,10 @@ const (
 	pairedKey = "devices.paired"
 	// activeKey holds the active device's ID, or nothing.
 	activeKey = "devices.active"
+	// namesKey holds the names the user gave paired devices, by ID, as JSON.
+	// They're kept apart from the names devices advertise, which the search
+	// updates.
+	namesKey = "devices.names"
 )
 
 var (
@@ -73,7 +80,13 @@ type Screen struct {
 	found []discovery.Device
 	// paired is in the order the devices were paired.
 	paired []discovery.Device
+	// names are the names the user gave paired devices, by ID.
+	names  map[string]string
 	active string
+	// renaming is the ID of the paired device being renamed, in rename, or
+	// empty.
+	renaming string
+	rename   *widget.Entry
 	// pairings are the devices being paired, by ID.
 	pairings map[string]*pairing
 	// checkEvery is how often pairing checks a device.
@@ -82,6 +95,16 @@ type Screen struct {
 	// status says what the search is doing while it lists no other devices.
 	status               *widget.Label
 	pairedBox, othersBox *fyne.Container
+	// byAddress pairs a device the search doesn't find, by the address typed
+	// in address, with the name typed in addressName, if any. addressNote
+	// says why the address can't be paired.
+	byAddress   fyne.CanvasObject
+	addressName *widget.Entry
+	address     *widget.Entry
+	addressPair *widget.Button
+	addressNote *widget.Label
+	// manual is the device being paired by its address, or nil.
+	manual *discovery.Device
 }
 
 // connection is the app's connection to the active device.
@@ -104,6 +127,8 @@ func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.S
 		prefs:      a.Preferences(),
 		onStatus:   onStatus,
 		pairings:   map[string]*pairing{},
+		names:      map[string]string{},
+		rename:     widget.NewEntry(),
 		checkEvery: checkInterval,
 		status:     widget.NewLabel(lang.L("Looking for MPCs…")),
 		pairedBox:  container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
@@ -114,7 +139,13 @@ func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.S
 			fyne.LogError("failed to read the paired devices", err)
 		}
 	}
+	if data := s.prefs.String(namesKey); data != "" {
+		if err := json.Unmarshal([]byte(data), &s.names); err != nil {
+			fyne.LogError("failed to read the devices' names", err)
+		}
+	}
 	s.active = s.prefs.String(activeKey)
+	s.rename.OnSubmitted = func(string) { s.saveRename() }
 	// "Other" is a plural form to the translation files, so it has an ID.
 	body := container.NewVBox(heading(lang.L("Paired")), s.pairedBox, heading(lang.X("devices.other", "Other")), s.othersBox)
 	// A column as wide as a card.
@@ -122,6 +153,7 @@ func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.S
 	width.SetMinSize(fyne.NewSize(cardWidth, 0))
 	column := container.NewStack(width, body)
 	s.content = container.NewVScroll(container.NewPadded(container.NewHBox(layout.NewSpacer(), column, layout.NewSpacer())))
+	s.byAddress = s.addressCard()
 	s.gate = permissions.NewGate(a, s.content, s.startSearch)
 	s.connectActive()
 	s.render()
@@ -150,13 +182,15 @@ func (s *Screen) Hidden() {
 		s.stop()
 	}
 	s.stop, s.visit = nil, nil
-	if len(s.pairings) > 0 {
-		for id, p := range s.pairings {
-			p.cancel()
-			delete(s.pairings, id)
-		}
-		s.render()
+	if len(s.pairings) == 0 && s.renaming == "" {
+		return
 	}
+	for id, p := range s.pairings {
+		p.cancel()
+		delete(s.pairings, id)
+	}
+	s.renaming = ""
+	s.render()
 }
 
 // startSearch looks for MPCs until ctx is done, unless it already does.
@@ -242,6 +276,10 @@ func (s *Screen) checked(p *pairing, err error) {
 	if err == nil {
 		p.cancel()
 		delete(s.pairings, p.device.ID)
+		if s.manual != nil && s.manual.ID == p.device.ID {
+			s.addressName.SetText("")
+			s.address.SetText("")
+		}
 		s.pair(p.device)
 		return
 	}
@@ -266,12 +304,61 @@ func (s *Screen) pair(d discovery.Device) {
 // forget forgets the device id. If it was active, none is.
 func (s *Screen) forget(id string) {
 	s.paired = slices.DeleteFunc(s.paired, func(d discovery.Device) bool { return d.ID == id })
+	delete(s.names, id)
+	if s.renaming == id {
+		s.renaming = ""
+	}
 	if s.active == id {
 		s.active = ""
 		s.connectActive()
 	}
 	s.save()
 	s.render()
+}
+
+// startRename shows an entry for the paired device id's name on its card.
+func (s *Screen) startRename(id string) {
+	i := indexOf(s.paired, id)
+	if i < 0 {
+		return
+	}
+	s.renaming = id
+	// Emptied, the device goes back to the name it advertises.
+	s.rename.SetPlaceHolder(s.paired[i].Name)
+	s.rename.SetText(s.name(s.paired[i]))
+	s.render()
+	if c := s.app.Driver().CanvasForObject(s.rename); c != nil {
+		c.Focus(s.rename)
+	}
+}
+
+// saveRename gives the device being renamed the name typed, or, if there's
+// none, the name it advertises.
+func (s *Screen) saveRename() {
+	i := indexOf(s.paired, s.renaming)
+	if i < 0 {
+		return
+	}
+	if name := strings.Join(strings.Fields(s.rename.Text), " "); name == "" || name == s.paired[i].Name {
+		delete(s.names, s.renaming)
+	} else {
+		s.names[s.renaming] = name
+	}
+	s.renaming = ""
+	s.save()
+	s.render()
+	s.notify()
+}
+
+// cancelRename leaves the name as it was.
+func (s *Screen) cancelRename() {
+	s.renaming = ""
+	s.render()
+}
+
+// name is the name the user gave d, or the one it advertises.
+func (s *Screen) name(d discovery.Device) string {
+	return cmp.Or(s.names[d.ID], d.Name)
 }
 
 // activate makes the paired device id the active one.
@@ -313,7 +400,7 @@ func (s *Screen) notify() {
 		return
 	}
 	if i := indexOf(s.paired, s.active); i >= 0 {
-		s.onStatus(s.paired[i].Name, s.conn.state)
+		s.onStatus(s.name(s.paired[i]), s.conn.state)
 	} else {
 		s.onStatus("", mpc.Disconnected)
 	}
@@ -325,7 +412,13 @@ func (s *Screen) save() {
 		fyne.LogError("failed to save the paired devices", err)
 		return
 	}
+	names, err := json.Marshal(s.names)
+	if err != nil {
+		fyne.LogError("failed to save the devices' names", err)
+		return
+	}
 	s.prefs.SetString(pairedKey, string(data))
+	s.prefs.SetString(namesKey, string(names))
 	s.prefs.SetString(activeKey, s.active)
 }
 
@@ -350,7 +443,19 @@ func (s *Screen) render() {
 	for _, d := range s.others() {
 		others = append(others, s.otherCard(d))
 	}
-	showCards(s.othersBox, others, s.status)
+	if len(others) == 0 {
+		others = []fyne.CanvasObject{s.status}
+	}
+	// Last, pairing by address, or the device being paired that way.
+	if s.manual != nil && s.pairings[s.manual.ID] == nil {
+		s.manual = nil
+	}
+	if s.manual != nil {
+		others = append(others, s.otherCard(*s.manual))
+	} else {
+		others = append(others, s.byAddress)
+	}
+	showCards(s.othersBox, others, nil)
 	// Wrapped text, as in pairing's steps, only knows its height once it's
 	// laid out at the card's width, so the cards are laid out again.
 	s.content.Refresh()
@@ -361,11 +466,99 @@ func (s *Screen) otherCard(d discovery.Device) fyne.CanvasObject {
 	p := s.pairings[d.ID]
 	if p == nil {
 		pair := widget.NewButton(lang.L("Pair"), func() { s.startPairing(d) })
-		return deviceCard(d, nil, nil, container.NewBorder(nil, nil, nil, pair))
+		return deviceCard(d, nil, nil, nil, container.NewBorder(nil, nil, nil, pair))
 	}
 	status := container.NewHBox(p.activity, widget.NewLabel(lang.L("Pairing…")))
 	cancel := widget.NewButton(lang.L("Cancel"), func() { s.cancelPairing(d.ID) })
-	return deviceCard(d, status, p.steps(s.app.Metadata().Name), container.NewBorder(nil, nil, nil, cancel))
+	return deviceCard(d, nil, status, p.steps(s.app.Metadata().Name), container.NewBorder(nil, nil, nil, cancel))
+}
+
+// addressCard is the card that pairs a device by its address, for networks
+// where the search can't find it.
+func (s *Screen) addressCard() fyne.CanvasObject {
+	s.addressName = widget.NewEntry()
+	s.addressName.SetPlaceHolder(lang.L("Optional"))
+	s.addressName.OnSubmitted = func(string) { s.pairByAddress() }
+	s.address = widget.NewEntry()
+	s.address.SetPlaceHolder("192.168.1.20")
+	s.addressPair = widget.NewButton(lang.L("Pair"), s.pairByAddress)
+	s.addressPair.Disable()
+	s.addressNote = paragraph("")
+	s.addressNote.Importance = widget.LowImportance
+	s.addressNote.Hide()
+	s.address.OnChanged = func(text string) {
+		s.addressNote.Hide()
+		if strings.TrimSpace(text) == "" {
+			s.addressPair.Disable()
+		} else {
+			s.addressPair.Enable()
+		}
+	}
+	s.address.OnSubmitted = func(string) { s.pairByAddress() }
+	title := widget.NewLabelWithStyle(lang.L("Not listed?"), fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	text := paragraph(lang.L("Your MPC must be connected to the same network as this device. If it is and still isn't listed, enter its IP address or host name."))
+	form := widget.NewForm(widget.NewFormItem(lang.L("Name"), s.addressName), widget.NewFormItem(lang.L("Address"), s.address))
+	// Labels inset their text, forms and buttons don't: the padding lines
+	// them up.
+	inner := theme.InnerPadding()
+	fields := container.New(layout.NewCustomPaddedLayout(0, 0, inner, inner), form)
+	actions := container.New(layout.NewCustomPaddedLayout(0, inner, inner, inner), container.NewBorder(nil, nil, nil, s.addressPair))
+	return newCard(container.NewVBox(title, text, fields, s.addressNote, actions))
+}
+
+// pairByAddress pairs the device at the address typed, unless it's paired
+// already.
+func (s *Screen) pairByAddress() {
+	host, problem := parseAddress(s.address.Text)
+	if problem == "" {
+		for _, d := range s.paired {
+			if strings.EqualFold(d.Host, host) {
+				problem = lang.L("{{.Name}} is already paired.", map[string]any{"Name": s.name(d)})
+			}
+		}
+	}
+	if problem != "" {
+		s.addressNote.SetText(problem)
+		s.addressNote.Show()
+		s.content.Refresh()
+		return
+	}
+	if host == "" || s.visit == nil {
+		return
+	}
+	// A device the search found is paired as that device, with the name it
+	// advertises: the search would rename it anyway.
+	for _, d := range s.others() {
+		if strings.EqualFold(d.Host, host) {
+			s.addressName.SetText("")
+			s.address.SetText("")
+			s.startPairing(d)
+			return
+		}
+	}
+	// Its own name is only known by logging in and reading it, which nothing
+	// does yet, so it's the name typed, or its address.
+	name := strings.Join(strings.Fields(s.addressName.Text), " ")
+	d := discovery.Device{ID: "host:" + host, Name: cmp.Or(name, host), Host: host}
+	s.manual = &d
+	s.startPairing(d)
+}
+
+// parseAddress returns the host name or IP address in text, or what's wrong
+// with it. The host is empty if text is.
+func parseAddress(text string) (host, problem string) {
+	host = strings.TrimSuffix(strings.TrimSpace(text), ".")
+	if host == "" {
+		return "", ""
+	}
+	if strings.ContainsFunc(host, unicode.IsSpace) {
+		return "", lang.L("Enter an IP address or host name.")
+	}
+	// The app always connects to SSH's port.
+	if _, _, err := net.SplitHostPort(host); err == nil {
+		return "", lang.L("Enter the address without a port.")
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(host, "["), "]"), ""
 }
 
 // showCards shows cards in box, one above the other, or empty if there are
@@ -379,22 +572,40 @@ func showCards(box *fyne.Container, cards []fyne.CanvasObject, empty fyne.Canvas
 }
 
 // pairedCard shows a paired device: whether it's active, and if it is,
-// whether the app is connected to it.
+// whether the app is connected to it. While it's being renamed, its name is
+// an entry.
 func (s *Screen) pairedCard(d discovery.Device) fyne.CanvasObject {
-	forget := widget.NewButton(lang.L("Forget"), func() { s.forget(d.ID) })
+	var status *widget.Label
+	var activate fyne.CanvasObject
 	if d.ID != s.active {
-		status := faded(lang.L("Paired"))
-		activate := widget.NewButton(lang.L("Make active"), func() { s.activate(d.ID) })
-		return deviceCard(d, status, nil, container.NewBorder(nil, nil, nil, forget, container.NewHBox(activate)))
-	}
-	label := widget.NewLabel(connectionText(s.conn.state, s.conn.err))
-	label.Truncation = fyne.TextTruncateEllipsis
-	if s.conn.state == mpc.Connected {
-		label.Importance = widget.SuccessImportance
+		status = faded(lang.L("Paired"))
+		activate = widget.NewButton(lang.L("Make active"), func() { s.activate(d.ID) })
 	} else {
-		label.Importance = widget.LowImportance
+		status = widget.NewLabel(connectionText(s.conn.state, s.conn.err))
+		status.Truncation = fyne.TextTruncateEllipsis
+		if s.conn.state == mpc.Connected {
+			status.Importance = widget.SuccessImportance
+		} else {
+			status.Importance = widget.LowImportance
+		}
 	}
-	return deviceCard(d, label, nil, container.NewBorder(nil, nil, nil, forget))
+	shown := d
+	shown.Name = s.name(d)
+	if s.renaming == d.ID {
+		cancel := widget.NewButton(lang.L("Cancel"), s.cancelRename)
+		save := widget.NewButton(lang.L("Save"), s.saveRename)
+		save.Importance = widget.HighImportance
+		// The entry is inset like the labels under it.
+		name := container.New(layout.NewCustomPaddedLayout(0, theme.InnerPadding(), theme.InnerPadding(), theme.InnerPadding()), s.rename)
+		return deviceCard(shown, name, status, nil, container.NewBorder(nil, nil, nil, container.NewHBox(cancel, save)))
+	}
+	rename := widget.NewButton(lang.L("Rename"), func() { s.startRename(d.ID) })
+	forget := widget.NewButton(lang.L("Forget"), func() { s.forget(d.ID) })
+	var left []fyne.CanvasObject
+	if activate != nil {
+		left = append(left, container.NewHBox(activate))
+	}
+	return deviceCard(shown, nil, status, nil, container.NewBorder(nil, nil, nil, container.NewHBox(rename, forget), left...))
 }
 
 // connectionText says what state the connection to the active device is in,
@@ -419,15 +630,21 @@ func connectionText(state mpc.State, err error) string {
 }
 
 // deviceCard shows d's name, serial and host on a card, then its status and
-// steps, if any, then actions.
-func deviceCard(d discovery.Device, status fyne.CanvasObject, steps []fyne.CanvasObject, actions fyne.CanvasObject) fyne.CanvasObject {
-	name := widget.NewLabelWithStyle(d.Name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	name.Truncation = fyne.TextTruncateEllipsis
+// steps, if any, then actions. name replaces the name, if it isn't nil.
+func deviceCard(d discovery.Device, name fyne.CanvasObject, status fyne.CanvasObject, steps []fyne.CanvasObject, actions fyne.CanvasObject) fyne.CanvasObject {
+	if name == nil {
+		label := widget.NewLabelWithStyle(d.Name, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+		label.Truncation = fyne.TextTruncateEllipsis
+		name = label
+	}
 	lines := []fyne.CanvasObject{name}
 	if d.Serial != "" {
 		lines = append(lines, faded(lang.L("Serial {{.Serial}}", map[string]any{"Serial": d.Serial})))
 	}
-	lines = append(lines, faded(d.Host))
+	// A device paired by its address may be named after it.
+	if d.Host != d.Name {
+		lines = append(lines, faded(d.Host))
+	}
 	// Labels inset their text, buttons and activity indicators don't: the
 	// padding lines them up with the text.
 	inner := theme.InnerPadding()

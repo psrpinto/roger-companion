@@ -293,3 +293,173 @@ func findButtons(t *testing.T, in fyne.CanvasObject, label string) []*widget.But
 	}
 	return found
 }
+
+func TestPairByAddress(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	addr := "192.168.1.20"
+	manual := discovery.Device{ID: "host:" + addr, Name: "Studio MPC", Host: addr}
+
+	// Pair is off until there's an address.
+	test.Type(s.addressName, " Studio  MPC ")
+	if !s.addressPair.Disabled() {
+		t.Error("Pair enabled with no address")
+	}
+	test.Type(s.address, addr)
+	test.Tap(s.addressPair)
+	assertLabel(t, s.othersBox, lang.L("Pairing…"))
+
+	// Its card shows the steps, and once the app can log in, it's paired
+	// and active.
+	h.checks <- mpc.ErrSSHOff
+	h.runUI()
+	assertLabel(t, s.othersBox, lang.L("Turn on the Developer Panel"))
+	h.checks <- nil
+	h.runUI()
+	assertPaired(t, s, manual)
+	assertActive(t, s, manual.ID)
+	h.connected(addr)
+	assertLabel(t, s.othersBox, lang.L("Not listed?"))
+	if s.address.Text != "" || s.addressName.Text != "" {
+		t.Errorf("address = %q, name = %q once paired, want none", s.address.Text, s.addressName.Text)
+	}
+
+	// Pairing it again says it's paired.
+	test.Type(s.address, addr+".")
+	test.Tap(s.addressPair)
+	assertLabel(t, s.othersBox, lang.L("{{.Name}} is already paired.", map[string]any{"Name": manual.Name}))
+	if len(s.pairings) > 0 {
+		t.Error("pairing a device already paired")
+	}
+
+	s = h.screen()
+	assertPaired(t, s, manual)
+	h.connected(addr)
+}
+
+func TestPairByAddressUnnamed(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+
+	// Without a name, it's named after its address.
+	test.Type(s.address, "mpc.lan")
+	test.Tap(s.addressPair)
+	h.checks <- nil
+	h.runUI()
+	assertPaired(t, s, discovery.Device{ID: "host:mpc.lan", Name: "mpc.lan", Host: "mpc.lan"})
+}
+
+func TestPairByAddressFound(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	s.update([]discovery.Device{xse}, nil)
+
+	// The address of a device found pairs that device.
+	test.Type(s.address, "MPC-X-SE.local")
+	test.Tap(s.addressPair)
+	h.checks <- nil
+	h.runUI()
+	assertPaired(t, s, xse)
+}
+
+func TestPairByAddressStopped(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	test.Type(s.address, "mpc.lan")
+
+	// Cancel brings the address back, as typed.
+	test.Tap(s.addressPair)
+	test.Tap(findButton(t, s.othersBox, lang.L("Cancel")))
+	assertLabel(t, s.othersBox, lang.L("Not listed?"))
+	if s.address.Text != "mpc.lan" {
+		t.Errorf("address = %q after Cancel, want %q", s.address.Text, "mpc.lan")
+	}
+
+	// So does leaving the screen.
+	s.visit = h.ctx
+	test.Tap(s.addressPair)
+	s.Hidden()
+	assertLabel(t, s.othersBox, lang.L("Not listed?"))
+	assertPaired(t, s)
+}
+
+func TestParseAddress(t *testing.T) {
+	for _, tt := range []struct {
+		text, host, problem string
+	}{
+		{" 192.168.1.20 ", "192.168.1.20", ""},
+		{"mpc-x-se.local.", "mpc-x-se.local", ""},
+		{"fe80::1", "fe80::1", ""},
+		{"[fe80::1]", "fe80::1", ""},
+		{"", "", ""},
+		{"mpc x", "", "Enter an IP address or host name."},
+		{"mpc.local:22", "", "Enter the address without a port."},
+	} {
+		want := tt.problem
+		if want != "" {
+			want = lang.L(want)
+		}
+		host, problem := parseAddress(tt.text)
+		if host != tt.host || problem != want {
+			t.Errorf("parseAddress(%q) = %q, %q, want %q, %q", tt.text, host, problem, tt.host, tt.problem)
+		}
+	}
+}
+
+func TestRename(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	s.update([]discovery.Device{xse}, nil)
+	s.pair(xse)
+	h.connected(xse.Host)
+
+	// Rename shows the name in an entry; Cancel leaves it.
+	test.Tap(findButton(t, s.pairedBox, lang.L("Rename")))
+	if s.rename.Text != xse.Name {
+		t.Errorf("entry = %q, want %q", s.rename.Text, xse.Name)
+	}
+	s.rename.SetText("Studio")
+	test.Tap(findButton(t, s.pairedBox, lang.L("Cancel")))
+	assertLabel(t, s.pairedBox, xse.Name)
+
+	// Save gives it the name, here and in the top bar.
+	test.Tap(findButton(t, s.pairedBox, lang.L("Rename")))
+	s.rename.SetText("  Studio   MPC ")
+	test.Tap(findButton(t, s.pairedBox, lang.L("Save")))
+	assertLabel(t, s.pairedBox, "Studio MPC")
+	h.assertStatus("Studio MPC", mpc.Connecting)
+
+	// The name it advertises doesn't replace it, and it's remembered.
+	advertised := discovery.Device{ID: xse.ID, Name: "MPC X", Host: xse.Host}
+	s.update([]discovery.Device{advertised}, nil)
+	assertLabel(t, s.pairedBox, "Studio MPC")
+	s = h.screen()
+	h.connected(xse.Host)
+	assertLabel(t, s.pairedBox, "Studio MPC")
+
+	// Emptied, it goes back to the name it advertises; Enter saves.
+	test.Tap(findButton(t, s.pairedBox, lang.L("Rename")))
+	s.rename.SetText("")
+	s.rename.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	assertLabel(t, s.pairedBox, advertised.Name)
+	h.assertStatus(advertised.Name, mpc.Connecting)
+
+	// Forgetting it forgets its name.
+	test.Tap(findButton(t, s.pairedBox, lang.L("Rename")))
+	s.rename.SetText("Studio")
+	test.Tap(findButton(t, s.pairedBox, lang.L("Save")))
+	s.forget(xse.ID)
+	s.pair(advertised)
+	h.connected(xse.Host)
+	assertLabel(t, s.pairedBox, advertised.Name)
+}
+
+func TestRenameHidden(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	s.pair(xse)
+	h.connected(xse.Host)
+	test.Tap(findButton(t, s.pairedBox, lang.L("Rename")))
+	s.Hidden()
+	findButton(t, s.pairedBox, lang.L("Rename"))
+}
