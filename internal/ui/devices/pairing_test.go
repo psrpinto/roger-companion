@@ -32,9 +32,9 @@ func TestPairingSteps(t *testing.T) {
 	assertLabel(t, s.othersBox, lang.L("Turn on the Developer Panel"))
 	assertLabel(t, s.othersBox, problem)
 
-	h.checks <- mpc.ErrNeedsKey
+	h.checks <- mpc.ErrLoginRefused
 	h.runUI()
-	assertLabel(t, s.othersBox, lang.L("Can't connect"))
+	assertLabel(t, s.othersBox, lang.L("Can't log in"))
 	if hasLabel(s.othersBox, problem) {
 		t.Error("old problem still shown")
 	}

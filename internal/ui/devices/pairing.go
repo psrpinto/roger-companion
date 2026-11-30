@@ -27,8 +27,8 @@ const (
 	checking stage = iota
 	// developerPanel waits for the user to turn on the Developer Panel.
 	developerPanel
-	// keysOnly waits for SSH to accept the app without a key.
-	keysOnly
+	// loginRefused waits for SSH to accept the Developer Panel's login again.
+	loginRefused
 )
 
 // pairing checks a device until the app can log in to it, and says on the
@@ -92,8 +92,8 @@ func (p *pairing) update(err error) {
 	switch {
 	case errors.Is(err, mpc.ErrSSHOff):
 		p.stage = developerPanel
-	case errors.Is(err, mpc.ErrNeedsKey):
-		p.stage = keysOnly
+	case errors.Is(err, mpc.ErrLoginRefused):
+		p.stage = loginRefused
 	default:
 		p.problem = lang.L("Couldn't connect to {{.Name}}: {{.Error}}", map[string]any{"Name": p.device.Name, "Error": err})
 		return
@@ -112,9 +112,9 @@ func (p *pairing) steps(app string) []fyne.CanvasObject {
 	case developerPanel:
 		title = lang.L("Turn on the Developer Panel")
 		text = developerPanelText(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.", names))
-	case keysOnly:
-		title = lang.L("Can't connect")
-		text = []fyne.CanvasObject{paragraph(lang.L("{{.Name}} only accepts SSH keys, which {{.App}} can't use yet.", names))}
+	case loginRefused:
+		title = lang.L("Can't log in")
+		text = loginRefusedText()
 	}
 	var steps []fyne.CanvasObject
 	if title != "" {
@@ -135,6 +135,21 @@ func developerPanelText(text string) []fyne.CanvasObject {
 	note := paragraph(lang.L("With the Developer Panel on, anyone on your network can log in to your MPC."))
 	note.Importance = widget.LowImportance
 	return []fyne.CanvasObject{paragraph(text), note}
+}
+
+// loginRefusedText says the app needs the Developer Panel's default login,
+// which this device no longer allows, and how to get it back.
+func loginRefusedText() []fyne.CanvasObject {
+	restore := paragraph(lang.L("To restore that login, undo your changes to:"))
+	restore.Importance = widget.LowImportance
+	path := widget.NewLabelWithStyle("/data/ssh/sshd_config.d/allow-access.conf", fyne.TextAlignLeading, fyne.TextStyle{Monospace: true})
+	path.Wrapping = fyne.TextWrapBreak
+	path.Importance = widget.LowImportance
+	return []fyne.CanvasObject{
+		paragraph(lang.L("This MPC asks for an SSH key or a password. Only the Developer Panel's default login is supported: root, with no password.")),
+		restore,
+		path,
+	}
 }
 
 // paragraph is text that wraps at the card's width.

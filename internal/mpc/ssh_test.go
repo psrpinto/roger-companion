@@ -18,18 +18,21 @@ func TestCheckSSH(t *testing.T) {
 		t.Fatalf("open server: %v", err)
 	}
 
-	keys := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
-		return nil, errors.New("unknown key")
-	}}
-	if err := checkSSH(context.Background(), serve(t, keys)); !errors.Is(err, ErrNeedsKey) {
-		t.Fatalf("keys only: err = %v, want ErrNeedsKey", err)
-	}
-
-	password := &ssh.ServerConfig{PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
-		return nil, errors.New("wrong password")
-	}}
-	if err := checkSSH(context.Background(), serve(t, password)); err == nil || errors.Is(err, ErrNeedsKey) {
-		t.Fatalf("password only: err = %v, want another error", err)
+	// Locked down, any way: the Developer Panel's login is refused.
+	for name, config := range map[string]*ssh.ServerConfig{
+		"keys only": {PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+			return nil, errors.New("unknown key")
+		}},
+		"password only": {PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+			return nil, errors.New("wrong password")
+		}},
+		"keyboard-interactive only": {KeyboardInteractiveCallback: func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			return nil, errors.New("wrong answer")
+		}},
+	} {
+		if err := checkSSH(context.Background(), serve(t, config)); !errors.Is(err, ErrLoginRefused) {
+			t.Errorf("%s: err = %v, want ErrLoginRefused", name, err)
+		}
 	}
 }
 

@@ -15,9 +15,10 @@ var (
 	// ErrSSHOff means the MPC refused the connection: its SSH server runs
 	// only while the Developer Panel is on.
 	ErrSSHOff = errors.New("SSH is off")
-	// ErrNeedsKey means the MPC's SSH server accepts only keys, so someone
-	// turned off the Developer Panel's passwordless login.
-	ErrNeedsKey = errors.New("SSH accepts only keys")
+	// ErrLoginRefused means the MPC's SSH server refused the Developer
+	// Panel's login (root, no password) and asks for a key or a password,
+	// so someone changed its default login.
+	ErrLoginRefused = errors.New("SSH refused the login without a password")
 )
 
 // timeout is how long logging in to the MPC may take.
@@ -56,11 +57,11 @@ func dial(ctx context.Context, addr string) (*ssh.Client, error) {
 	config := &ssh.ClientConfig{
 		User: "root",
 		// x/crypto/ssh tries the "none" method first, which the Developer
-		// Panel's AuthenticationMethods none accepts. It moves on to this
-		// only if the server refuses it and offers keys.
-		Auth: []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-			return nil, ErrNeedsKey
-		})},
+		// Panel's AuthenticationMethods none accepts. It calls this only if
+		// the server refuses it, whatever methods the server offers instead.
+		AuthCallback: func(*ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+			return nil, ErrLoginRefused
+		},
 		// Nothing is sent or run yet, so the host key isn't checked. MPCs
 		// seem to share host keys, which change with the firmware, so
 		// checking them is left to the features that send something.
@@ -76,8 +77,8 @@ func dial(ctx context.Context, addr string) (*ssh.Client, error) {
 	}
 	if err != nil {
 		conn.Close()
-		if errors.Is(err, ErrNeedsKey) {
-			return nil, ErrNeedsKey
+		if errors.Is(err, ErrLoginRefused) {
+			return nil, ErrLoginRefused
 		}
 		return nil, err
 	}

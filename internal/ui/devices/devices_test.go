@@ -85,7 +85,7 @@ func TestConnectionState(t *testing.T) {
 		want string
 	}{
 		{mpc.ErrSSHOff, "the Developer Panel is off"},
-		{mpc.ErrNeedsKey, "it only accepts SSH keys"},
+		{mpc.ErrLoginRefused, "it asks for an SSH key or a password"},
 		{context.DeadlineExceeded, "not reachable"},
 	} {
 		c.update(mpc.Disconnected, tt.err)
@@ -126,7 +126,7 @@ func TestHome(t *testing.T) {
 		want string
 	}{
 		{mpc.ErrSSHOff, lang.L("Turn on the Developer Panel")},
-		{mpc.ErrNeedsKey, lang.L("Can't connect to {{.Name}}", names)},
+		{mpc.ErrLoginRefused, lang.L("Can't log in to {{.Name}}", names)},
 		{context.DeadlineExceeded, lang.L("Can't reach {{.Name}}", names)},
 	} {
 		c.update(mpc.Disconnected, tt.err)

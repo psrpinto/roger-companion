@@ -49,11 +49,8 @@ func (s *Screen) renderHome() {
 	case errors.Is(s.conn.err, mpc.ErrSSHOff):
 		lines = append([]fyne.CanvasObject{heading(lang.L("Turn on the Developer Panel"))},
 			developerPanelText(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.App}} will connect to {{.Name}} as soon as it can.", names))...)
-	case errors.Is(s.conn.err, mpc.ErrNeedsKey):
-		lines = []fyne.CanvasObject{
-			heading(lang.L("Can't connect to {{.Name}}", names)),
-			paragraph(lang.L("{{.Name}} only accepts SSH keys, which {{.App}} can't use yet.", names)),
-		}
+	case errors.Is(s.conn.err, mpc.ErrLoginRefused):
+		lines = append([]fyne.CanvasObject{heading(lang.L("Can't log in to {{.Name}}", names))}, loginRefusedText()...)
 	default:
 		lines = []fyne.CanvasObject{
 			heading(lang.L("Can't reach {{.Name}}", names)),

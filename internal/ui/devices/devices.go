@@ -658,8 +658,8 @@ func connectionText(state mpc.State, err error) string {
 	switch {
 	case errors.Is(err, mpc.ErrSSHOff):
 		reason = lang.L("the Developer Panel is off")
-	case errors.Is(err, mpc.ErrNeedsKey):
-		reason = lang.L("it only accepts SSH keys")
+	case errors.Is(err, mpc.ErrLoginRefused):
+		reason = lang.L("it asks for an SSH key or a password")
 	default:
 		reason = lang.L("not reachable")
 	}
