@@ -1,18 +1,18 @@
 # Changelog
 
-All notable changes to Roger are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
+All notable changes to the app are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
 ### Added
-- Roger lists the MPCs it finds on your network, from the Devices button next to Settings.
-- Pair the MPCs you use from Devices, like Bluetooth devices: Roger remembers them, and one of them is active, listed first. Pairing happens on the device's card: it shows how to turn on the MPC's Developer Panel, which Roger connects through, and finishes once Roger can connect. Nothing changes on the MPC.
-- If your MPC isn't listed, pair it by its address, and give it a name, from the bottom of Devices, which also reminds you that the MPC must be on the same network as the device Roger runs on.
+- Lists the MPCs it finds on your network, from the Devices button next to Settings.
+- Pair the MPCs you use from Devices, like Bluetooth devices: they're remembered, and one of them is active, listed first. Pairing happens on the device's card: it shows how to turn on the MPC's Developer Panel, which the app connects through, and finishes once the app can connect. Nothing changes on the MPC.
+- If your MPC isn't listed, pair it by its address, and give it a name, from the bottom of Devices, which also reminds you that the MPC must be on the same network as the device the app runs on.
 - Rename a paired MPC from its card. The name you give it stays, whatever the MPC advertises.
-- Roger stays connected to the active MPC, and reconnects when it comes back. Its card, and the Devices button, show whether it's connected, and why not.
-- If your MPC asks for an SSH key or a password, Roger says so, and how to restore the Developer Panel's default login (root, no password): SSH keys and passwords aren't supported yet.
-- While Roger isn't connected to an MPC, its main screen says how to connect one, or why the active MPC isn't connected and what to do about it.
-- On macOS, Roger explains why it needs local network access before macOS asks for it, and how to turn it on in System Settings if it was refused. Settings › Permissions shows whether access is allowed.
+- Stays connected to the active MPC, and reconnects when it comes back. Its card, and the Devices button, show whether it's connected, and why not.
+- If your MPC asks for an SSH key or a password, the app says so, and how to restore the Developer Panel's default login (root, no password): SSH keys and passwords aren't supported yet.
+- While the app isn't connected to an MPC, its main screen says how to connect one, or why the active MPC isn't connected and what to do about it.
+- On macOS, the app explains why it needs local network access before macOS asks for it, and how to turn it on in System Settings if it was refused. Settings › Permissions shows whether access is allowed.
 
 ### Changed
 - On macOS, the app now says it needs macOS 13 or later.
@@ -28,7 +28,7 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 ## [0.0.5] - 2026-11-28
 
 ### Changed
-- Roger checks for updates 2 seconds after it opens, instead of 10.
+- Checks for updates 2 seconds after the app opens, instead of 10.
 
 ## [0.0.4] - 2026-11-28
 
@@ -38,28 +38,28 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 - Go back with Esc, or with View › Back (⌘[ on macOS, Ctrl+[ on Windows and Linux).
 
 ### Changed
-- Roger no longer switches to Settings when it finds an update. A dot on the Settings button shows that one is waiting.
+- No longer switches to Settings when it finds an update. A dot on the Settings button shows that one is waiting.
 - Settings has a sidebar, with a section for Updates and one for About.
 
 ### Fixed
-- An update that Roger can't install by itself (because it isn't in Applications, or can't write where it's installed) is shown again after you reopen Roger, instead of only after the next daily check.
+- An update that the app can't install by itself (because it isn't in Applications, or can't write where it's installed) is shown again after you reopen the app, instead of only after the next daily check.
 
 ## [0.0.3] - 2026-11-28
 
-If you have Roger 0.0.2 or earlier, download this version yourself once: from then on, Roger updates itself.
+If you have 0.0.2 or earlier, download this version yourself once: from then on, the app updates itself.
 
 ### Added
-- Automatic updates. Roger checks for a new version once a day, downloads it in the background, and installs it when you restart or quit. Updates are verified before they're installed.
+- Automatic updates. The app checks for a new version once a day, downloads it in the background, and installs it when you restart or quit. Updates are verified before they're installed.
 - Settings, from the button in the top bar or the "Settings…" menu item. Updates shows your version and has **Check now** and a switch to turn off automatic checks. About shows the version, build, licence and source.
 - Releases include a signed update manifest (`release.json`).
 
 ## [0.0.2] - 2026-11-28
 
 ### Fixed
-- macOS: Roger.app is no longer reported as "damaged" when opened from a downloaded DMG.
+- macOS: the app is no longer reported as "damaged" when opened from a downloaded DMG.
 
 ## [0.0.1] - 2026-11-28
 
 ### Added
-- First release of Roger.
+- First release.
 - Packages for macOS (Intel and Apple silicon), Windows and Linux (x64 and ARM64).

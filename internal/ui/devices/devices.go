@@ -507,7 +507,7 @@ func (s *Screen) otherCard(d discovery.Device) fyne.CanvasObject {
 	}
 	status := container.NewHBox(p.activity, widget.NewLabel(lang.L("Pairing…")))
 	cancel := widget.NewButton(lang.L("Cancel"), func() { s.cancelPairing(d.ID) })
-	return deviceCard(d, nil, status, p.steps(s.app.Metadata().Name), container.NewBorder(nil, nil, nil, cancel))
+	return deviceCard(d, nil, status, p.steps(), container.NewBorder(nil, nil, nil, cancel))
 }
 
 // addressCard is the card that pairs a device by its address, for networks

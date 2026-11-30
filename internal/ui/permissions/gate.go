@@ -87,7 +87,7 @@ func (g *Gate) showIntro() {
 	cont := widget.NewButton(lang.L("Continue"), g.request)
 	cont.Importance = widget.HighImportance
 	g.showStep(
-		paragraph(lang.L("To connect to your MPC, {{.App}} needs access to your local network. macOS will ask you to allow it.", map[string]string{"App": g.app.Metadata().Name})),
+		paragraph(lang.L("To connect to your MPC, the app needs access to your local network. macOS will ask you to allow it.")),
 		container.NewHBox(layout.NewSpacer(), cont),
 	)
 }
@@ -106,7 +106,7 @@ func (g *Gate) request() {
 func (g *Gate) wait(asked bool) {
 	g.showingContent = false
 	name := map[string]string{"App": g.app.Metadata().Name}
-	text := lang.L("{{.App}} doesn't have access to your local network. Turn it on in System Settings › Privacy & Security › Local Network.", name)
+	text := lang.L("Local network access is off. Turn it on in System Settings › Privacy & Security › Local Network.")
 	if asked {
 		text = lang.L("Choose Allow if macOS asks. If it doesn't ask, or you chose Don't Allow, turn on {{.App}} in System Settings › Privacy & Security › Local Network.", name)
 	}

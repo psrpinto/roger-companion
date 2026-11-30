@@ -98,8 +98,7 @@ func TestConnectionState(t *testing.T) {
 func TestHome(t *testing.T) {
 	h := newHarness(t)
 	s := h.screen()
-	app := h.app.Metadata().Name
-	names := map[string]any{"App": app, "Name": xse.Name}
+	names := map[string]any{"Name": xse.Name}
 
 	// Nothing paired: how to pair one, from Devices.
 	assertLabel(t, s.Home(), lang.L("Connect your MPC"))

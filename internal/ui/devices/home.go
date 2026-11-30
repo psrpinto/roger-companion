@@ -24,7 +24,7 @@ func (s *Screen) Home() fyne.CanvasObject {
 
 // renderHome shows on the home view how to get connected, if the app isn't.
 func (s *Screen) renderHome() {
-	names := map[string]any{"App": s.app.Metadata().Name}
+	names := map[string]any{}
 	if i := indexOf(s.paired, s.active); i >= 0 {
 		names["Name"] = s.name(s.paired[i])
 	}
@@ -34,7 +34,7 @@ func (s *Screen) renderHome() {
 	case len(s.paired) == 0:
 		lines = []fyne.CanvasObject{
 			heading(lang.L("Connect your MPC")),
-			paragraph(lang.L("{{.App}} works with MPCs on the same network as this device. Pair yours from Devices.", names)),
+			paragraph(lang.L("MPCs on the same network as this device show in Devices. Pair yours there.")),
 		}
 	case names["Name"] == nil:
 		lines = []fyne.CanvasObject{
@@ -48,13 +48,13 @@ func (s *Screen) renderHome() {
 		lines = []fyne.CanvasObject{container.NewCenter(container.NewHBox(s.homeActivity, widget.NewLabel(lang.L("Connecting to {{.Name}}…", names))))}
 	case errors.Is(s.conn.err, mpc.ErrSSHOff):
 		lines = append([]fyne.CanvasObject{heading(lang.L("Turn on the Developer Panel"))},
-			developerPanelText(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.App}} will connect to {{.Name}} as soon as it can.", names))...)
+			developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will connect as soon as it's on.", names))...)
 	case errors.Is(s.conn.err, mpc.ErrLoginRefused):
 		lines = append([]fyne.CanvasObject{heading(lang.L("Can't log in to {{.Name}}", names))}, loginRefusedText()...)
 	default:
 		lines = []fyne.CanvasObject{
 			heading(lang.L("Can't reach {{.Name}}", names)),
-			paragraph(lang.L("Make sure {{.Name}} is on and connected to the same network as this device. {{.App}} will connect as soon as it can.", names)),
+			paragraph(lang.L("Make sure {{.Name}} is on and connected to the same network as this device. It will connect as soon as it's back.", names)),
 		}
 	}
 	if connecting {

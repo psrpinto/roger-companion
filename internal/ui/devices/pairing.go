@@ -103,15 +103,15 @@ func (p *pairing) update(err error) {
 
 // steps returns what the user has to do for pairing to finish, if anything,
 // to show on the device's card.
-func (p *pairing) steps(app string) []fyne.CanvasObject {
-	names := map[string]string{"App": app, "Name": p.device.Name}
+func (p *pairing) steps() []fyne.CanvasObject {
+	names := map[string]string{"Name": p.device.Name}
 	var title string
 	var text []fyne.CanvasObject
 	switch p.stage {
 	case checking:
 	case developerPanel:
 		title = lang.L("Turn on the Developer Panel")
-		text = developerPanelText(lang.L("{{.App}} connects to your MPC through its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as {{.App}} can connect.", names))
+		text = developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as it's on.", names))
 	case loginRefused:
 		title = lang.L("Can't log in")
 		text = loginRefusedText()

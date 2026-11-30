@@ -159,7 +159,7 @@ func (u *Updates) ApplyPending() {
 // View is the Updates section of Settings.
 func (u *Updates) View() fyne.CanvasObject {
 	meta := u.app.Metadata()
-	version := widget.NewLabel(lang.L("{{.App}} {{.Version}}", map[string]string{"App": meta.Name, "Version": meta.Version}))
+	version := widget.NewLabel(lang.L("Version {{.Version}}", map[string]string{"Version": meta.Version}))
 	notes := widget.NewButton(lang.L("Release notes"), func() {
 		if u.OnReleaseNotes != nil {
 			u.OnReleaseNotes()
@@ -283,7 +283,7 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 // showFound shows a new version, and how to install it.
 func (u *Updates) showFound(s *update.Staged, canInstall error) {
 	meta := u.app.Metadata()
-	data := map[string]string{"App": meta.Name, "Version": s.Version, "Current": meta.Version}
+	data := map[string]string{"Version": s.Version, "Current": meta.Version}
 	message := wrapped("")
 
 	switch {
@@ -292,21 +292,21 @@ func (u *Updates) showFound(s *update.Staged, canInstall error) {
 		restart := widget.NewButton(lang.L("Restart now"), nil)
 		restart.Importance = widget.HighImportance
 		restart.OnTapped = func() { u.restart(s, restart, message) }
-		u.setStatus(title(lang.L("{{.App}} {{.Version}} is ready to install", data)), message, container.NewHBox(restart))
+		u.setStatus(title(lang.L("Version {{.Version}} is ready to install", data)), message, container.NewHBox(restart))
 	case errors.Is(canInstall, update.ErrNotInApplications):
-		message.SetText(lang.L("Move {{.App}} to Applications to receive updates.", data))
+		message.SetText(lang.L("Move the app to Applications to receive updates."))
 		move := widget.NewButton(lang.L("Move now"), nil)
 		move.Importance = widget.HighImportance
 		move.OnTapped = func() { u.move(move, message) }
-		u.setStatus(title(lang.L("{{.App}} {{.Version}} is available", data)), message, container.NewHBox(move))
+		u.setStatus(title(lang.L("Version {{.Version}} is available", data)), message, container.NewHBox(move))
 	default:
 		if !errors.Is(canInstall, update.ErrNotWritable) {
 			fyne.LogError("can't install updates", canInstall)
 		}
-		message.SetText(lang.L("{{.App}} can't update itself where it's installed. Download the new version to install it.", data))
+		message.SetText(lang.L("Updates can't be installed where the app is. Download the new version to install it."))
 		download := widget.NewButton(lang.L("Download"), func() { u.openURL(s.NotesURL) })
 		download.Importance = widget.HighImportance
-		u.setStatus(title(lang.L("{{.App}} {{.Version}} is available", data)), message, container.NewHBox(download))
+		u.setStatus(title(lang.L("Version {{.Version}} is available", data)), message, container.NewHBox(download))
 	}
 }
 
@@ -323,8 +323,7 @@ func (u *Updates) restart(s *update.Staged, button *widget.Button, message *widg
 			relaunchErr = u.install.Relaunch()
 		}
 		fyne.Do(func() {
-			meta := u.app.Metadata()
-			data := map[string]string{"App": meta.Name, "Version": s.Version}
+			data := map[string]string{"Version": s.Version}
 			switch {
 			case errors.Is(applyErr, update.ErrVerification):
 				fyne.LogError("an update failed verification", applyErr)
@@ -339,7 +338,7 @@ func (u *Updates) restart(s *update.Staged, button *widget.Button, message *widg
 				button.Enable()
 			case relaunchErr != nil:
 				fyne.LogError("failed to relaunch", relaunchErr)
-				u.setStatus(wrapped(lang.L("{{.App}} {{.Version}} is installed. Quit and reopen {{.App}} to start using it.", data)))
+				u.setStatus(wrapped(lang.L("Version {{.Version}} is installed. Quit and reopen the app to start using it.", data)))
 			default:
 				u.app.Quit()
 			}
@@ -363,13 +362,13 @@ func (u *Updates) move(button *widget.Button, message *widget.Label) {
 				return
 			}
 			button.Enable()
-			data := map[string]string{"App": u.app.Metadata().Name, "Error": err.Error()}
+			data := map[string]string{"Error": err.Error()}
 			if errors.Is(err, fs.ErrExist) {
-				message.SetText(lang.L("{{.App}} is already in Applications. Quit this copy and open that one.", data))
+				message.SetText(lang.L("Applications already has a copy of the app. Quit this one and open that one."))
 				return
 			}
 			fyne.LogError("failed to move the app to Applications", err)
-			message.SetText(lang.L("Couldn't move {{.App}} to Applications: {{.Error}}", data))
+			message.SetText(lang.L("Couldn't move the app to Applications: {{.Error}}", data))
 		})
 	}()
 }
