@@ -125,7 +125,7 @@ func TestCheckResults(t *testing.T) {
 		{update.Result{}, false, ""},
 		{update.Result{Err: update.ErrNoInfo}, true, "No update information is available."},
 		{update.Result{Err: update.ErrNoInfo}, false, ""},
-		{update.Result{Err: errors.New("offline")}, true, "Couldn't check for updates: offline"},
+		{update.Result{Err: errors.New("offline")}, true, "Couldn't check for updates. Make sure this device is connected to the internet, then try again."},
 		{update.Result{Err: errors.New("offline")}, false, ""},
 	} {
 		u := newTestUpdates(t, &fakeInstall{})

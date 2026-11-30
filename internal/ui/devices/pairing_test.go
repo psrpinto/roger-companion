@@ -21,7 +21,7 @@ func TestPairingSteps(t *testing.T) {
 	h.checks <- mpc.ErrSSHOff
 	h.runUI()
 	assertLabel(t, s.othersBox, lang.L("Turn on the Developer Panel"))
-	problem := lang.L("Couldn't connect to {{.Name}}: {{.Error}}", map[string]any{"Name": xse.Name, "Error": "no route to host"})
+	problem := lang.L("Can't reach {{.Name}}. Make sure it's on and connected to the same network as this device.", map[string]any{"Name": xse.Name})
 	if hasLabel(s.othersBox, problem) {
 		t.Error("problem shown for the expected refusal")
 	}

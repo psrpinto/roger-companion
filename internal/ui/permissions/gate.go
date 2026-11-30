@@ -166,7 +166,11 @@ func (g *Gate) showProblem(err error) {
 		g.problem.Hide()
 		return
 	}
-	g.problem.SetText(lang.L("Couldn't reach the local network: {{.Error}}", map[string]any{"Error": err}))
+	// The gate checks every second: log only the first failure.
+	if !g.problem.Visible() {
+		fyne.LogError("failed to check for local network access", err)
+	}
+	g.problem.SetText(lang.L("Couldn't reach the local network. Make sure this device is connected to a network."))
 	g.problem.Show()
 }
 

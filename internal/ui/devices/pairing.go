@@ -95,7 +95,10 @@ func (p *pairing) update(err error) {
 	case errors.Is(err, mpc.ErrLoginRefused):
 		p.stage = loginRefused
 	default:
-		p.problem = lang.L("Couldn't connect to {{.Name}}: {{.Error}}", map[string]any{"Name": p.device.Name, "Error": err})
+		// The error is for developers: a timeout, an unknown host and the
+		// like all mean the same to the user.
+		fyne.LogError("pairing couldn't reach "+p.device.Host, err)
+		p.problem = lang.L("Can't reach {{.Name}}. Make sure it's on and connected to the same network as this device.", map[string]any{"Name": p.device.Name})
 		return
 	}
 	p.problem = ""

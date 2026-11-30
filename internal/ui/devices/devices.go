@@ -305,7 +305,12 @@ func (s *Screen) update(devices []discovery.Device, err error) {
 	case permission.IsDenied(err):
 		s.gate.Denied()
 	case err != nil:
-		s.status.SetText(lang.L("Couldn't search the network: {{.Error}}", map[string]any{"Error": err}))
+		// The search repeats every few seconds: log only the first failure.
+		text := lang.L("Couldn't search the network. Make sure this device is connected to a network.")
+		if s.status.Text != text {
+			fyne.LogError("failed to search the network", err)
+		}
+		s.status.SetText(text)
 	default:
 		s.status.SetText(lang.L("Looking for MPCs…"))
 	}

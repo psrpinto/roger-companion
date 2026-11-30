@@ -52,7 +52,8 @@ func (s *Status) Refresh() {
 		fyne.Do(func() {
 			switch {
 			case err != nil:
-				s.show(lang.L("Couldn't reach the local network: {{.Error}}", map[string]any{"Error": err}), false)
+				fyne.LogError("failed to check for local network access", err)
+				s.show(lang.L("Couldn't reach the local network. Make sure this device is connected to a network."), false)
 			case ok:
 				s.show(lang.L("Allowed"), false)
 				s.state.Importance = widget.SuccessImportance

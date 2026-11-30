@@ -275,7 +275,7 @@ func (u *Updates) show(r update.Result, canInstall error, manual bool) {
 	default:
 		if manual {
 			fyne.LogError("update check failed", r.Err)
-			u.setResult(lang.L("Couldn't check for updates: {{.Error}}", map[string]string{"Error": r.Err.Error()}), widget.MediumImportance)
+			u.setResult(lang.L("Couldn't check for updates. Make sure this device is connected to the internet, then try again."), widget.MediumImportance)
 		}
 	}
 }
@@ -331,7 +331,7 @@ func (u *Updates) restart(s *update.Staged, button *widget.Button, message *widg
 				u.setStatus(wrapped(lang.L("An update failed verification and was discarded.")))
 			case applyErr != nil:
 				fyne.LogError("failed to install the update", applyErr)
-				message.SetText(lang.L("Couldn't install the update: {{.Error}}", map[string]string{"Error": applyErr.Error()}))
+				message.SetText(lang.L("Couldn't install the update. Try again later."))
 				u.mu.Lock()
 				u.ready = s
 				u.mu.Unlock()
@@ -362,13 +362,12 @@ func (u *Updates) move(button *widget.Button, message *widget.Label) {
 				return
 			}
 			button.Enable()
-			data := map[string]string{"Error": err.Error()}
 			if errors.Is(err, fs.ErrExist) {
 				message.SetText(lang.L("Applications already has a copy of the app. Quit this one and open that one."))
 				return
 			}
 			fyne.LogError("failed to move the app to Applications", err)
-			message.SetText(lang.L("Couldn't move the app to Applications: {{.Error}}", data))
+			message.SetText(lang.L("Couldn't move the app to Applications. Drag it there in Finder instead."))
 		})
 	}()
 }
