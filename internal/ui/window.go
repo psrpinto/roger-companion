@@ -27,12 +27,12 @@ import (
 // release notes.
 type Window struct {
 	fyne.Window
-	app            fyne.App
-	updates        *settings.Updates
-	releases       []changelog.Release
-	body           *fyne.Container
-	home, settings fyne.CanvasObject
-	devices        *devices.Screen
+	app      fyne.App
+	updates  *settings.Updates
+	releases []changelog.Release
+	body     *fyne.Container
+	settings fyne.CanvasObject
+	devices  *devices.Screen
 	// permissions is the Permissions section of Settings, or nil on systems
 	// that ask for none.
 	permissions *permissions.Status
@@ -84,7 +84,6 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	top := container.NewVBox(w.bar, widget.NewSeparator())
 
 	w.devices = devices.New(ctx, a, w.setDevice, w.ShowDevices)
-	w.home = w.devices.Home()
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)
@@ -156,7 +155,9 @@ func (w *Window) setDevice(name string, state mpc.State) {
 
 // ShowHome shows the home view.
 func (w *Window) ShowHome() {
-	w.show(w.home, "", nil)
+	w.show(w.devices.View(), "", nil)
+	w.devices.HomeShown()
+	w.hide = w.devices.Hidden
 }
 
 // SetUpdateAvailable shows or hides the dot that marks a new version on the

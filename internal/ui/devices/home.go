@@ -15,14 +15,9 @@ import (
 	"github.com/psrpinto/roger-companion/internal/mpc"
 )
 
-// Home returns the home view. While the app isn't connected to the active
-// device, or none is active, it says how to get connected. Once it's
-// connected, the view is empty.
-func (s *Screen) Home() fyne.CanvasObject {
-	return s.home
-}
-
-// renderHome shows on the home view how to get connected, if the app isn't.
+// renderHome shows on the home view how to get connected, while the app isn't
+// connected to the active device or none is active. Once it's connected, the
+// view is empty. The steps to allow local network access are the gate's.
 func (s *Screen) renderHome() {
 	names := map[string]any{}
 	if i := indexOf(s.paired, s.active); i >= 0 {
@@ -48,13 +43,13 @@ func (s *Screen) renderHome() {
 		lines = []fyne.CanvasObject{container.NewCenter(container.NewHBox(s.homeActivity, widget.NewLabel(lang.L("Connecting to {{.Name}}…", names))))}
 	case errors.Is(s.conn.err, mpc.ErrSSHOff):
 		lines = append([]fyne.CanvasObject{heading(lang.L("Turn on the Developer Panel"))},
-			developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will connect as soon as it's on.", names))...)
+			developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. You'll be connected to {{.Name}} as soon as the Developer Panel is on.", names))...)
 	case errors.Is(s.conn.err, mpc.ErrLoginRefused):
 		lines = append([]fyne.CanvasObject{heading(lang.L("Can't log in to {{.Name}}", names))}, loginRefusedText()...)
 	default:
 		lines = []fyne.CanvasObject{
 			heading(lang.L("Can't reach {{.Name}}", names)),
-			paragraph(lang.L("Make sure {{.Name}} is on and connected to the same network as this device. It will connect as soon as it's back.", names)),
+			paragraph(lang.L("Make sure {{.Name}} is on and connected to the same network as this device. You'll be connected as soon as it's back.", names)),
 		}
 	}
 	if connecting {

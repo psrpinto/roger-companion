@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/color"
 	"net"
 	"slices"
@@ -50,6 +51,9 @@ const (
 var (
 	// connect keeps the app logged in to an MPC. Tests replace it.
 	connect = mpc.Connect
+	// checkAccess says whether the app may reach the local network. Tests
+	// replace it.
+	checkAccess = permission.CheckLocalNetwork
 	// connectingDelay is how long the home view waits before it says the app
 	// is connecting, so a quick connection doesn't flash it. Tests replace it.
 	connectingDelay = time.Second
@@ -128,7 +132,8 @@ type connection struct {
 	slow bool
 }
 
-// New returns the screen, and connects to the active device, if any.
+// New returns the screen, and connects to the active device, if any, once the
+// user has asked for local network access.
 // onStatus is told each change to the active device or its connection, and
 // onOpen opens the screen from the home view. The connection, searches and
 // pairings stop when ctx is done.
@@ -169,29 +174,73 @@ func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.S
 	column := container.NewStack(width, body)
 	s.content = container.NewVScroll(container.NewPadded(container.NewHBox(layout.NewSpacer(), column, layout.NewSpacer())))
 	s.byAddress = s.addressCard()
-	s.gate = permissions.NewGate(a, s.content, s.startSearch)
-	s.connectActive()
+	s.gate = permissions.NewGate(a)
+	// Once the user has asked for local network access, the app connects
+	// from launch; until then, once they ask.
+	if permissions.Requested(a) {
+		s.connectActive()
+	} else {
+		s.conn.state = mpc.Disconnected
+		s.notify()
+	}
 	s.render()
 	return s
 }
 
-// View returns the screen's view.
+// View returns the view of both the screen and the home view, whichever was
+// shown last. Until the app may reach the local network, it shows the steps
+// to allow it instead.
 func (s *Screen) View() fyne.CanvasObject {
 	return s.gate.View()
 }
 
-// Shown checks for local network access, which starts the search once the
-// app has it. Call it when the screen is shown: until then, nothing reaches
-// the network.
+// Shown shows the screen in View. It checks for local network access, which
+// starts the search once the app has it. Call it when the screen is shown:
+// until then, nothing searches the network.
 func (s *Screen) Shown() {
+	ctx := s.startVisit()
+	s.visit = ctx
+	s.startGate(ctx, s.content, func(ctx context.Context) {
+		s.allowed()
+		s.startSearch(ctx)
+	})
+}
+
+// HomeShown shows the home view in View, or the steps to allow local
+// network access until the app has it. Call it when the home view is shown.
+func (s *Screen) HomeShown() {
+	s.startGate(s.startVisit(), s.home, func(context.Context) { s.allowed() })
+}
+
+// startVisit ends the last visit, and starts one that lasts until Hidden.
+func (s *Screen) startVisit() context.Context {
 	s.Hidden()
 	ctx, stop := context.WithCancel(s.ctx)
-	s.stop, s.visit = stop, ctx
-	s.gate.Start(ctx)
+	s.stop = stop
+	return ctx
+}
+
+// startGate puts the gate in front of content. If the system refused the
+// connection, it shows the steps at once.
+func (s *Screen) startGate(ctx context.Context, content fyne.CanvasObject, onAllowed func(context.Context)) {
+	denied := permission.IsDenied(s.conn.err)
+	s.gate.Start(ctx, content, onAllowed)
+	if denied {
+		s.gate.Denied()
+	}
+}
+
+// allowed connects to the active device once the app may reach the local
+// network: right after the user asked, or again after the system refused
+// the connection.
+func (s *Screen) allowed() {
+	if s.conn.stop == nil || permission.IsDenied(s.conn.err) {
+		s.connectActive()
+	}
 }
 
 // Hidden stops the search, the checks and any pairing. Call it when the
-// screen is left. The devices found stay listed.
+// screen or the home view is left. The devices found stay listed.
 func (s *Screen) Hidden() {
 	if s.stop != nil {
 		s.stop()
@@ -409,10 +458,23 @@ func (s *Screen) connectActive() {
 			}
 		}()
 		go connect(ctx, host, func(state mpc.State, err error) {
+			// macOS refusing local network access looks like the MPC
+			// refusing the connection, i.e. the Developer Panel being off,
+			// so only asking the system tells them apart. An active device
+			// exists only once the user asked for access, so this never
+			// makes macOS ask unasked.
+			if state == mpc.Disconnected && err != nil && permission.LocalNetworkNeeded {
+				if allowed, checkErr := checkAccess(ctx); !allowed && checkErr == nil {
+					err = fmt.Errorf("couldn't connect to %s: %w", host, discovery.ErrDenied)
+				}
+			}
 			do(func() {
 				// Done means another device is active now.
 				if ctx.Err() == nil {
 					s.conn.state, s.conn.err = state, err
+					if permission.IsDenied(err) {
+						s.gate.Denied()
+					}
 					s.render()
 					s.notify()
 				}
@@ -656,6 +718,8 @@ func connectionText(state mpc.State, err error) string {
 	}
 	var reason string
 	switch {
+	case permission.IsDenied(err):
+		reason = lang.L("local network access is off")
 	case errors.Is(err, mpc.ErrSSHOff):
 		reason = lang.L("the Developer Panel is off")
 	case errors.Is(err, mpc.ErrLoginRefused):

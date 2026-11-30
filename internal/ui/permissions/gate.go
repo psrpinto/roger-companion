@@ -27,17 +27,18 @@ const requestedKey = "permissions.localNetwork.requested"
 // pollInterval is how often the gate checks for access while it waits.
 const pollInterval = time.Second
 
-// Gate shows content once the app may reach the local network, and until
-// then the steps to allow it.
+// Gate shows a view once the app may reach the local network, and until then
+// the steps to allow it. There's one gate, in front of every view that needs
+// the local network, so the steps are always the same.
 type Gate struct {
-	app       fyne.App
-	content   fyne.CanvasObject
-	onAllowed func(context.Context)
-	body      *fyne.Container
+	app  fyne.App
+	body *fyne.Container
 
 	// The rest is only used on the UI goroutine.
-	// ctx is the one Start was last called with.
+	// ctx, content and onAllowed are the ones Start was last called with.
 	ctx            context.Context
+	content        fyne.CanvasObject
+	onAllowed      func(context.Context)
 	showingContent bool
 	// pollCtx is the ctx a poll runs for, if any.
 	pollCtx context.Context
@@ -45,10 +46,16 @@ type Gate struct {
 	problem *widget.Label
 }
 
-// NewGate returns a gate in front of content. onAllowed is called, with
-// Start's ctx, each time content shows because the app has access.
-func NewGate(a fyne.App, content fyne.CanvasObject, onAllowed func(context.Context)) *Gate {
-	return &Gate{app: a, content: content, onAllowed: onAllowed, body: container.NewStack()}
+// NewGate returns a gate.
+func NewGate(a fyne.App) *Gate {
+	return &Gate{app: a, body: container.NewStack()}
+}
+
+// Requested reports whether the user has asked for local network access, or
+// the system doesn't ask for it. Until then, nothing may reach the local
+// network: it would raise the system's alert unasked.
+func Requested(a fyne.App) bool {
+	return !permission.LocalNetworkNeeded || a.Preferences().Bool(requestedKey)
 }
 
 // View returns the gate's view.
@@ -56,13 +63,15 @@ func (g *Gate) View() fyne.CanvasObject {
 	return g.body
 }
 
-// Start shows the intro if the user hasn't asked for access yet, and
-// otherwise content at once. Content reaching the network is the check: it
-// calls Denied if the system refuses, which macOS does at once. The gate's
-// own checks stop when ctx is done.
-func (g *Gate) Start(ctx context.Context) {
-	g.ctx = ctx
-	if permission.LocalNetworkNeeded && !g.app.Preferences().Bool(requestedKey) {
+// Start puts the gate in front of content. It shows the intro if the user
+// hasn't asked for access yet, and otherwise content at once. Content
+// reaching the network is the check: it calls Denied if the system refuses,
+// which macOS does at once. onAllowed is called with ctx each time content
+// shows because the app has access. The gate's own checks stop when ctx is
+// done.
+func (g *Gate) Start(ctx context.Context, content fyne.CanvasObject, onAllowed func(context.Context)) {
+	g.ctx, g.content, g.onAllowed = ctx, content, onAllowed
+	if !Requested(g.app) {
 		g.showIntro()
 		return
 	}
@@ -84,11 +93,12 @@ func (g *Gate) allow() {
 }
 
 func (g *Gate) showIntro() {
+	g.showingContent = false
 	cont := widget.NewButton(lang.L("Continue"), g.request)
 	cont.Importance = widget.HighImportance
 	g.showStep(
 		paragraph(lang.L("To connect to your MPC, the app needs access to your local network. macOS will ask you to allow it.")),
-		container.NewHBox(layout.NewSpacer(), cont),
+		buttons(cont),
 	)
 }
 
@@ -112,7 +122,7 @@ func (g *Gate) wait(asked bool) {
 	}
 	g.problem = paragraph("")
 	g.problem.Hide()
-	g.showStep(paragraph(text), container.NewHBox(widget.NewButton(lang.L("Open System Settings"), g.openSettings)), g.problem)
+	g.showStep(paragraph(text), buttons(widget.NewButton(lang.L("Open System Settings"), g.openSettings)), g.problem)
 	if g.pollCtx != g.ctx {
 		g.pollCtx = g.ctx
 		go g.poll(g.ctx)
@@ -187,6 +197,13 @@ func newStep(title string, content ...fyne.CanvasObject) fyne.CanvasObject {
 	width.SetMinSize(fyne.NewSize(stepWidth, 0))
 	column := container.NewVBox(append([]fyne.CanvasObject{heading}, content...)...)
 	return container.NewCenter(container.NewStack(width, column))
+}
+
+// buttons lines up buttons on the left, with the text above: labels inset
+// their text, buttons don't.
+func buttons(b ...fyne.CanvasObject) fyne.CanvasObject {
+	inset := layout.NewCustomPaddedLayout(theme.Padding(), 0, theme.InnerPadding(), 0)
+	return container.New(inset, container.NewHBox(b...))
 }
 
 // paragraph is text that wraps at the step's width.

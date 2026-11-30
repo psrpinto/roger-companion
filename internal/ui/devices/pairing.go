@@ -111,7 +111,7 @@ func (p *pairing) steps() []fyne.CanvasObject {
 	case checking:
 	case developerPanel:
 		title = lang.L("Turn on the Developer Panel")
-		text = developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as it's on.", names))
+		text = developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. {{.Name}} will be paired as soon as the Developer Panel is on.", names))
 	case loginRefused:
 		title = lang.L("Can't log in")
 		text = loginRefusedText()

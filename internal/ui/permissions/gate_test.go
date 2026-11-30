@@ -15,8 +15,8 @@ func TestGateStart(t *testing.T) {
 	a := test.NewTempApp(t)
 	content := widget.NewLabel("content")
 	allowed := 0
-	g := NewGate(a, content, func(context.Context) { allowed++ })
-	g.Start(context.Background())
+	g := NewGate(a)
+	g.Start(context.Background(), content, func(context.Context) { allowed++ })
 
 	if !permission.LocalNetworkNeeded {
 		if allowed != 1 || g.body.Objects[0] != content {

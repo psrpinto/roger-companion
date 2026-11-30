@@ -51,6 +51,7 @@
     "Last checked {{.When}}": "Last checked {{.When}}",
     "Licence": "Licence",
     "Local network": "Local network",
+    "Local network access is off. Turn it on in System Settings › Privacy & Security › Local Network.": "Local network access is off. Turn it on in System Settings › Privacy & Security › Local Network.",
     "Looking for MPCs…": "Looking for MPCs…",
     "Make active": "Make active",
     "Make one of your paired MPCs active in Devices.": "Make one of your paired MPCs active in Devices.",
@@ -94,6 +95,7 @@
     "Your MPC must be connected to the same network as this device. If it is and still isn't listed, enter its IP address or host name.": "Your MPC must be connected to the same network as this device. If it is and still isn't listed, enter its IP address or host name.",
     "devices.other": "Other",
     "it only accepts SSH keys": "it only accepts SSH keys",
+    "local network access is off": "local network access is off",
     "not reachable": "not reachable",
     "the Developer Panel is off": "the Developer Panel is off"
 }

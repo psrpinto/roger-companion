@@ -13,6 +13,7 @@ import (
 
 	"github.com/psrpinto/roger-companion/internal/discovery"
 	"github.com/psrpinto/roger-companion/internal/mpc"
+	"github.com/psrpinto/roger-companion/internal/permission"
 )
 
 var (
@@ -95,14 +96,65 @@ func TestConnectionState(t *testing.T) {
 	}
 }
 
+// TestConnectionDenied checks that a connection macOS refuses says local
+// network access is off, though it fails like the Developer Panel being off.
+func TestConnectionDenied(t *testing.T) {
+	if !permission.LocalNetworkNeeded {
+		t.Skip("only macOS asks for local network access")
+	}
+	h := newHarness(t)
+	s := h.screen()
+	s.pair(xse)
+	c := h.connected(xse.Host)
+
+	// Access is only checked after a failure.
+	c.update(mpc.Connected, nil)
+	h.runUI()
+	c.update(mpc.Disconnected, mpc.ErrSSHOff)
+	h.runUI()
+	assertLabel(t, s.home, lang.L("Turn on the Developer Panel"))
+	if h.accessChecks != 1 {
+		t.Fatalf("checked access %d times, want 1", h.accessChecks)
+	}
+
+	h.denied = true
+	c.update(mpc.Disconnected, mpc.ErrSSHOff)
+	h.runUI()
+	assertLabel(t, s.pairedBox, lang.L("Not connected: {{.Reason}}", map[string]any{"Reason": lang.L("local network access is off")}))
+	h.assertStatus(xse.Name, mpc.Disconnected)
+}
+
+// TestNotRequested checks that until the user asks for local network
+// access, the home view shows the gate's steps and nothing connects.
+func TestNotRequested(t *testing.T) {
+	if !permission.LocalNetworkNeeded {
+		t.Skip("only macOS asks for local network access")
+	}
+	h := newHarness(t)
+	s := h.screen()
+	s.pair(xse)
+	h.connected(xse.Host)
+
+	h.app.Preferences().RemoveValue("permissions.localNetwork.requested")
+	s = h.screen()
+	h.assertStatus(xse.Name, mpc.Disconnected)
+	s.HomeShown()
+	findButton(t, s.View(), lang.L("Continue"))
+	select {
+	case c := <-h.conns:
+		t.Fatalf("connected to %q before the user asked for access", c.host)
+	default:
+	}
+}
+
 func TestHome(t *testing.T) {
 	h := newHarness(t)
 	s := h.screen()
 	names := map[string]any{"Name": xse.Name}
 
 	// Nothing paired: how to pair one, from Devices.
-	assertLabel(t, s.Home(), lang.L("Connect your MPC"))
-	test.Tap(findButton(t, s.Home(), lang.L("Open Devices")))
+	assertLabel(t, s.home, lang.L("Connect your MPC"))
+	test.Tap(findButton(t, s.home, lang.L("Open Devices")))
 	if h.opened != 1 {
 		t.Fatalf("opened %d times, want 1", h.opened)
 	}
@@ -111,12 +163,12 @@ func TestHome(t *testing.T) {
 	connectingDelay = 0
 	s.pair(xse)
 	c := h.connected(xse.Host)
-	if hasLabel(s.Home(), lang.L("Connecting to {{.Name}}…", names)) {
+	if hasLabel(s.home, lang.L("Connecting to {{.Name}}…", names)) {
 		t.Error("connecting shown at once")
 	}
 	h.runUI()
-	assertLabel(t, s.Home(), lang.L("Connecting to {{.Name}}…", names))
-	if hasButton(s.Home(), lang.L("Open Devices")) {
+	assertLabel(t, s.home, lang.L("Connecting to {{.Name}}…", names))
+	if hasButton(s.home, lang.L("Open Devices")) {
 		t.Error("Open Devices shown while connecting")
 	}
 
@@ -130,23 +182,23 @@ func TestHome(t *testing.T) {
 	} {
 		c.update(mpc.Disconnected, tt.err)
 		h.runUI()
-		assertLabel(t, s.Home(), tt.want)
-		findButton(t, s.Home(), lang.L("Open Devices"))
+		assertLabel(t, s.home, tt.want)
+		findButton(t, s.home, lang.L("Open Devices"))
 	}
 
 	// Connected: nothing to say.
 	c.update(mpc.Connected, nil)
 	h.runUI()
-	if objects := test.LaidOutObjects(s.Home()); len(objects) != 1 {
+	if objects := test.LaidOutObjects(s.home); len(objects) != 1 {
 		t.Fatalf("home shows %d objects once connected, want none", len(objects)-1)
 	}
 
 	// Forgetting the active device leaves none connected.
 	s.pair(one)
 	s.forget(xse.ID)
-	assertLabel(t, s.Home(), lang.L("Make one of your paired MPCs active in Devices."))
+	assertLabel(t, s.home, lang.L("Make one of your paired MPCs active in Devices."))
 	s.forget(one.ID)
-	assertLabel(t, s.Home(), lang.L("Connect your MPC"))
+	assertLabel(t, s.home, lang.L("Connect your MPC"))
 }
 
 func TestForget(t *testing.T) {
@@ -218,6 +270,10 @@ type harness struct {
 	ui chan func()
 	// opened counts the times the home view opened the screen.
 	opened int
+	// denied makes the system refuse local network access, and
+	// accessChecks counts the times the screen asked.
+	denied       bool
+	accessChecks int
 	// status is the last thing onStatus was told.
 	status struct {
 		name  string
@@ -236,8 +292,12 @@ func newHarness(t *testing.T) *harness {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	h := &harness{t: t, ctx: ctx, app: test.NewTempApp(t), checks: make(chan error), conns: make(chan fakeConn, 8), ui: make(chan func(), 8)}
-	oldCheck, oldConnect, oldDo, oldDelay := check, connect, do, connectingDelay
-	t.Cleanup(func() { check, connect, do, connectingDelay = oldCheck, oldConnect, oldDo, oldDelay })
+	// The user asked for local network access long ago.
+	h.app.Preferences().SetBool("permissions.localNetwork.requested", true)
+	oldCheck, oldConnect, oldAccess, oldDo, oldDelay := check, connect, checkAccess, do, connectingDelay
+	t.Cleanup(func() {
+		check, connect, checkAccess, do, connectingDelay = oldCheck, oldConnect, oldAccess, oldDo, oldDelay
+	})
 	// Only TestHome waits for the home view to say it's connecting.
 	connectingDelay = time.Hour
 	check = func(ctx context.Context, string string) error {
@@ -250,6 +310,10 @@ func newHarness(t *testing.T) *harness {
 	}
 	connect = func(ctx context.Context, host string, update func(mpc.State, error)) {
 		h.conns <- fakeConn{ctx, host, update}
+	}
+	checkAccess = func(context.Context) (bool, error) {
+		h.accessChecks++
+		return !h.denied, nil
 	}
 	do = func(f func()) { h.ui <- f }
 	return h
