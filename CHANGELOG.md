@@ -6,7 +6,7 @@ All notable changes to Roger are documented here. The format follows [Keep a Cha
 
 ### Added
 - Roger lists the MPCs it finds on your network, from the Devices button next to Settings.
-- Pair the MPCs you use from Devices, like Bluetooth devices: Roger remembers them, and one of them is active. Pairing happens on the device's card: it shows how to turn on the MPC's Developer Panel, which Roger connects through, and finishes once Roger can connect. Nothing changes on the MPC.
+- Pair the MPCs you use from Devices, like Bluetooth devices: Roger remembers them, and one of them is active, listed first. Pairing happens on the device's card: it shows how to turn on the MPC's Developer Panel, which Roger connects through, and finishes once Roger can connect. Nothing changes on the MPC.
 - If your MPC isn't listed, pair it by its address, and give it a name, from the bottom of Devices, which also reminds you that the MPC must be on the same network as the device Roger runs on.
 - Rename a paired MPC from its card. The name you give it stays, whatever the MPC advertises.
 - Roger stays connected to the active MPC, and reconnects when it comes back. Its card, and the Devices button, show whether it's connected, and why not.

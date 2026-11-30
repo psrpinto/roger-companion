@@ -461,9 +461,16 @@ func (s *Screen) others() []discovery.Device {
 // how to get connected.
 func (s *Screen) render() {
 	s.renderHome()
+	// The active device first, then the others in the order they were
+	// paired.
 	var paired []fyne.CanvasObject
+	if i := indexOf(s.paired, s.active); i >= 0 {
+		paired = append(paired, s.pairedCard(s.paired[i]))
+	}
 	for _, d := range s.paired {
-		paired = append(paired, s.pairedCard(d))
+		if d.ID != s.active {
+			paired = append(paired, s.pairedCard(d))
+		}
 	}
 	none := widget.NewLabel(lang.L("No devices paired yet. Pair one below."))
 	none.Importance = widget.LowImportance

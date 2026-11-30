@@ -52,9 +52,13 @@ func TestPair(t *testing.T) {
 	assertActive(t, s, live.ID)
 	assertLabel(t, s.pairedBox, lang.L("Paired"))
 
-	// Making another active connects to it instead.
+	assertCards(t, s, live, xse)
+
+	// Making another active connects to it instead, and lists it first.
 	test.Tap(findButton(t, s.content, lang.L("Make active")))
 	assertActive(t, s, xse.ID)
+	assertCards(t, s, xse, live)
+	assertPaired(t, s, live, xse)
 	if c.ctx.Err() == nil {
 		t.Error("still connected to the device that was active")
 	}
@@ -300,6 +304,20 @@ func assertPaired(t *testing.T, s *Screen, want ...discovery.Device) {
 	t.Helper()
 	if !slices.Equal(s.paired, want) {
 		t.Fatalf("paired = %+v, want %+v", s.paired, want)
+	}
+}
+
+// assertCards checks the paired devices' cards are shown in the order want.
+func assertCards(t *testing.T, s *Screen, want ...discovery.Device) {
+	t.Helper()
+	cards := s.pairedBox.Objects
+	if len(cards) != len(want) {
+		t.Fatalf("%d paired cards shown, want %d", len(cards), len(want))
+	}
+	for i, d := range want {
+		if !hasLabel(cards[i], d.Name) {
+			t.Fatalf("paired card %d isn't %s", i, d.Name)
+		}
 	}
 }
 
