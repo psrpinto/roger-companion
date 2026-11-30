@@ -193,10 +193,16 @@ func TestHome(t *testing.T) {
 		t.Fatalf("home shows %d objects once connected, want none", len(objects)-1)
 	}
 
-	// Forgetting the active device leaves none connected.
+	// Forgetting the active device leaves none connected while several are
+	// paired.
 	s.pair(one)
+	s.pair(live)
 	s.forget(xse.ID)
 	assertLabel(t, s.home, lang.L("Make one of your paired MPCs active in Devices."))
+	// The only one left becomes active.
+	s.forget(live.ID)
+	assertActive(t, s, one.ID)
+	h.connected(one.Host)
 	s.forget(one.ID)
 	assertLabel(t, s.home, lang.L("Connect your MPC"))
 }
@@ -215,8 +221,19 @@ func TestForget(t *testing.T) {
 	assertActive(t, s, one.ID)
 	assertOthers(t, s, xse)
 
-	// Forgetting the active device leaves none active, and disconnects.
+	// Forgetting the active device makes the only one left active.
+	s.pair(xse)
 	s.forget(one.ID)
+	assertPaired(t, s, xse)
+	assertActive(t, s, xse.ID)
+	if c.ctx.Err() == nil {
+		t.Error("still connected to the device forgotten")
+	}
+	c = h.connected(xse.Host)
+	h.assertStatus(xse.Name, mpc.Connecting)
+
+	// Forgetting the last one leaves none active, and disconnects.
+	s.forget(xse.ID)
 	assertPaired(t, s)
 	assertActive(t, s, "")
 	if c.ctx.Err() == nil {
@@ -227,6 +244,23 @@ func TestForget(t *testing.T) {
 	s = h.screen()
 	assertPaired(t, s)
 	assertActive(t, s, "")
+}
+
+func TestLonePairedBecomesActive(t *testing.T) {
+	h := newHarness(t)
+	s := h.screen()
+	s.pair(one)
+	h.connected(one.Host)
+	// Paired before the only paired device was always active.
+	h.app.Preferences().SetString(activeKey, "")
+
+	s = h.screen()
+	assertActive(t, s, one.ID)
+	if got := h.app.Preferences().String(activeKey); got != one.ID {
+		t.Errorf("active saved as %q, want %q", got, one.ID)
+	}
+	h.connected(one.Host)
+	h.assertStatus(one.Name, mpc.Connecting)
 }
 
 func TestFoundStayListed(t *testing.T) {

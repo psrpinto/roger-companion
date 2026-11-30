@@ -165,6 +165,9 @@ func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.S
 		}
 	}
 	s.active = s.prefs.String(activeKey)
+	if s.activateLone() {
+		s.save()
+	}
 	s.rename.OnSubmitted = func(string) { s.saveRename() }
 	// "Other" is a plural form to the translation files, so it has an ID.
 	body := container.NewVBox(heading(lang.L("Paired")), s.pairedBox, heading(lang.X("devices.other", "Other")), s.othersBox)
@@ -370,19 +373,33 @@ func (s *Screen) pair(d discovery.Device) {
 	s.render()
 }
 
-// forget forgets the device id. If it was active, none is.
+// forget forgets the device id. If only one device is left, it becomes
+// active; otherwise, if id was active, none is.
 func (s *Screen) forget(id string) {
 	s.paired = slices.DeleteFunc(s.paired, func(d discovery.Device) bool { return d.ID == id })
 	delete(s.names, id)
 	if s.renaming == id {
 		s.renaming = ""
 	}
-	if s.active == id {
+	wasActive := s.active == id
+	if wasActive {
 		s.active = ""
+	}
+	if s.activateLone() || wasActive {
 		s.connectActive()
 	}
 	s.save()
 	s.render()
+}
+
+// activateLone makes the only paired device active, if it isn't. It reports
+// whether it did.
+func (s *Screen) activateLone() bool {
+	if len(s.paired) != 1 || s.active == s.paired[0].ID {
+		return false
+	}
+	s.active = s.paired[0].ID
+	return true
 }
 
 // startRename shows an entry for the paired device id's name on its card.

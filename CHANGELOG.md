@@ -6,7 +6,7 @@ All notable changes to the app are documented here. The format follows [Keep a C
 
 ### Added
 - Lists the MPCs it finds on your network, from the Devices button next to Settings.
-- Pair the MPCs you use from Devices, like Bluetooth devices: they're remembered, and one of them is active, listed first. Pairing happens on the device's card: it shows how to turn on the MPC's Developer Panel, which the app connects through, and finishes once the app can connect. Nothing changes on the MPC.
+- Pair the MPCs you use from Devices, like Bluetooth devices: they're remembered, and one of them is active, listed first. When only one is paired, it's the active one. Pairing happens on the device's card: it shows how to turn on the MPC's Developer Panel, which the app connects through, and finishes once the app can connect. Nothing changes on the MPC.
 - If your MPC isn't listed, pair it by its address, and give it a name, from the bottom of Devices, which also reminds you that the MPC must be on the same network as the device the app runs on.
 - Rename a paired MPC from its card. The name you give it stays, whatever the MPC advertises.
 - Stays connected to the active MPC, and reconnects when it comes back. Its card, and the Devices button, show whether it's connected, and why not.
