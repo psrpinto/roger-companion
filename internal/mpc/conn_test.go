@@ -12,8 +12,9 @@ import (
 
 // change is a call to Connect's update.
 type change struct {
-	state State
-	err   error
+	state  State
+	client *Client
+	err    error
 }
 
 func TestConnectReconnects(t *testing.T) {
@@ -25,10 +26,15 @@ func TestConnectReconnects(t *testing.T) {
 	})
 	changes := start(t, addr)
 	expect(t, changes, Connecting, nil)
-	expect(t, changes, Connected, nil)
+	client := expect(t, changes, Connected, nil)
 	// Dropping the first connection lets the next one stay.
 	drop <- struct{}{}
 	expect(t, changes, Disconnected, errClosed)
+	select {
+	case <-client.Done():
+	default:
+		t.Fatal("the dropped login isn't done")
+	}
 	expect(t, changes, Connected, nil)
 	close(drop)
 }
@@ -97,7 +103,7 @@ func TestConnectStops(t *testing.T) {
 	changes := make(chan change, 16)
 	done := make(chan struct{})
 	go func() {
-		connect(ctx, addr, fast, func(s State, err error) { changes <- change{s, err} })
+		connect(ctx, addr, fast, func(s State, c *Client, err error) { changes <- change{s, c, err} })
 		close(done)
 	}()
 	expect(t, changes, Connecting, nil)
@@ -122,24 +128,31 @@ func start(t *testing.T, addr string) <-chan change {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	changes := make(chan change, 16)
-	go connect(ctx, addr, fast, func(s State, err error) {
+	go connect(ctx, addr, fast, func(s State, c *Client, err error) {
 		select {
-		case changes <- change{s, err}:
+		case changes <- change{s, c, err}:
 		case <-ctx.Done():
 		}
 	})
 	return changes
 }
 
-func expect(t *testing.T, changes <-chan change, state State, err error) {
+// expect waits for the next change, which must be state with err, and returns
+// its client.
+func expect(t *testing.T, changes <-chan change, state State, err error) *Client {
 	t.Helper()
 	select {
 	case c := <-changes:
 		if c.state != state || !errors.Is(c.err, err) || (err == nil) != (c.err == nil) {
 			t.Fatalf("got state %d (%v), want %d (%v)", c.state, c.err, state, err)
 		}
+		if (c.client != nil) != (state == Connected) {
+			t.Fatalf("state %d came with client %v", c.state, c.client)
+		}
+		return c.client
 	case <-time.After(2 * time.Second):
 		t.Fatalf("no state %d", state)
+		return nil
 	}
 }
 

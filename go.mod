@@ -4,6 +4,7 @@ go 1.27.4
 
 require (
 	fyne.io/fyne/v2 v2.8.3
+	github.com/fyne-io/terminal v0.0.0-20261023210238-45431670057e
 	github.com/fynelabs/selfupdate v0.2.1
 	github.com/hashicorp/mdns v1.0.7
 	github.com/jedisct1/go-minisign v0.0.0-20260527172527-a09352b57a22
@@ -15,9 +16,12 @@ require (
 
 require (
 	fyne.io/systray v1.12.3-0.20260810170012-af4e8e793ec4 // indirect
+	github.com/ActiveState/termtest/conpty v0.5.0 // indirect
+	github.com/Azure/go-ansiterm v0.0.0-20170929234023-d6e3b3328b78 // indirect
 	github.com/BurntSushi/toml v1.6.0 // indirect
 	github.com/anthonynsimon/bild v0.14.0 // indirect
 	github.com/clipperhouse/uax29/v2 v2.2.0 // indirect
+	github.com/creack/pty v1.1.21 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/fyne-io/gl-js v0.2.1-0.20260315212741-029c47fd27e8 // indirect

@@ -16,6 +16,9 @@ import (
 	"github.com/psrpinto/roger-companion/internal/permission"
 )
 
+// connectedText is what the test's connected view says.
+const connectedText = "Connected view"
+
 var (
 	live = discovery.Device{ID: "live", Name: "MPC Live", Host: "mpc-live.local"}
 	one  = discovery.Device{ID: "one", Name: "MPC One", Host: "mpc-one.local"}
@@ -186,11 +189,27 @@ func TestHome(t *testing.T) {
 		findButton(t, s.home, lang.L("Open Devices"))
 	}
 
-	// Connected: nothing to say.
+	// Connected: the connected view, made once per login, and kept while
+	// other things change.
 	c.update(mpc.Connected, nil)
 	h.runUI()
-	if objects := test.LaidOutObjects(s.home); len(objects) != 1 {
-		t.Fatalf("home shows %d objects once connected, want none", len(objects)-1)
+	assertLabel(t, s.home, connectedText)
+	s.update([]discovery.Device{xse}, nil)
+	assertLabel(t, s.home, connectedText)
+	if h.views != 1 {
+		t.Fatalf("%d connected views made, want 1", h.views)
+	}
+	// Losing the connection drops it; the next login gets its own.
+	c.update(mpc.Disconnected, context.DeadlineExceeded)
+	h.runUI()
+	if hasLabel(s.home, connectedText) {
+		t.Error("connected view shown while disconnected")
+	}
+	c.update(mpc.Connected, nil)
+	h.runUI()
+	assertLabel(t, s.home, connectedText)
+	if h.views != 2 {
+		t.Fatalf("%d connected views made, want 2", h.views)
 	}
 
 	// Forgetting the active device leaves none connected while several are
@@ -304,6 +323,8 @@ type harness struct {
 	ui chan func()
 	// opened counts the times the home view opened the screen.
 	opened int
+	// views counts the connected views made.
+	views int
 	// denied makes the system refuse local network access, and
 	// accessChecks counts the times the screen asked.
 	denied       bool
@@ -342,8 +363,14 @@ func newHarness(t *testing.T) *harness {
 			return ctx.Err()
 		}
 	}
-	connect = func(ctx context.Context, host string, update func(mpc.State, error)) {
-		h.conns <- fakeConn{ctx, host, update}
+	connect = func(ctx context.Context, host string, update func(mpc.State, *mpc.Client, error)) {
+		h.conns <- fakeConn{ctx, host, func(state mpc.State, err error) {
+			var client *mpc.Client
+			if state == mpc.Connected {
+				client = &mpc.Client{}
+			}
+			update(state, client, err)
+		}}
 	}
 	checkAccess = func(context.Context) (bool, error) {
 		h.accessChecks++
@@ -357,7 +384,10 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) screen() *Screen {
 	s := New(h.ctx, h.app, func(name string, state mpc.State) {
 		h.status.name, h.status.state = name, state
-	}, func() { h.opened++ })
+	}, func() { h.opened++ }, func(*mpc.Client) fyne.CanvasObject {
+		h.views++
+		return widget.NewLabel(connectedText)
+	})
 	s.visit = h.ctx
 	s.checkEvery = time.Millisecond
 	return s

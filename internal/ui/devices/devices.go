@@ -84,6 +84,9 @@ type Screen struct {
 	onStatus func(name string, state mpc.State)
 	// onOpen opens the screen, from the home view.
 	onOpen func()
+	// connectedView returns what the home view shows while the app is
+	// connected to the active device, with its login. It may be nil.
+	connectedView func(*mpc.Client) fyne.CanvasObject
 
 	// The rest is only used on the UI goroutine.
 	found []discovery.Device
@@ -130,29 +133,33 @@ type connection struct {
 	err   error
 	// slow is set once the app has been connecting for connectingDelay.
 	slow bool
+	// view is what the home view shows while the app is connected, or nil.
+	view fyne.CanvasObject
 }
 
 // New returns the screen, and connects to the active device, if any, once the
 // user has asked for local network access.
 // onStatus is told each change to the active device or its connection, and
-// onOpen opens the screen from the home view. The connection, searches and
-// pairings stop when ctx is done.
-func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.State), onOpen func()) *Screen {
+// onOpen opens the screen from the home view. connectedView returns what the
+// home view shows for each login to the active device, while it lasts; it
+// may be nil. The connection, searches and pairings stop when ctx is done.
+func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.State), onOpen func(), connectedView func(*mpc.Client) fyne.CanvasObject) *Screen {
 	s := &Screen{
-		ctx:          ctx,
-		app:          a,
-		prefs:        a.Preferences(),
-		onStatus:     onStatus,
-		onOpen:       onOpen,
-		home:         container.NewStack(),
-		homeActivity: widget.NewActivity(),
-		pairings:     map[string]*pairing{},
-		names:        map[string]string{},
-		rename:       widget.NewEntry(),
-		checkEvery:   checkInterval,
-		status:       widget.NewLabel(lang.L("Looking for MPCs…")),
-		pairedBox:    container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
-		othersBox:    container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		ctx:           ctx,
+		app:           a,
+		prefs:         a.Preferences(),
+		onStatus:      onStatus,
+		onOpen:        onOpen,
+		connectedView: connectedView,
+		home:          container.NewStack(),
+		homeActivity:  widget.NewActivity(),
+		pairings:      map[string]*pairing{},
+		names:         map[string]string{},
+		rename:        widget.NewEntry(),
+		checkEvery:    checkInterval,
+		status:        widget.NewLabel(lang.L("Looking for MPCs…")),
+		pairedBox:     container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		othersBox:     container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
 	}
 	if data := s.prefs.String(pairedKey); data != "" {
 		if err := json.Unmarshal([]byte(data), &s.paired); err != nil {
@@ -479,7 +486,7 @@ func (s *Screen) connectActive() {
 				})
 			}
 		}()
-		go connect(ctx, host, func(state mpc.State, err error) {
+		go connect(ctx, host, func(state mpc.State, client *mpc.Client, err error) {
 			// macOS refusing local network access looks like the MPC
 			// refusing the connection, i.e. the Developer Panel being off,
 			// so only asking the system tells them apart. An active device
@@ -494,6 +501,10 @@ func (s *Screen) connectActive() {
 				// Done means another device is active now.
 				if ctx.Err() == nil {
 					s.conn.state, s.conn.err = state, err
+					s.conn.view = nil
+					if client != nil && s.connectedView != nil {
+						s.conn.view = s.connectedView(client)
+					}
 					if permission.IsDenied(err) {
 						s.gate.Denied()
 					}

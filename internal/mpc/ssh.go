@@ -62,9 +62,11 @@ func dial(ctx context.Context, addr string) (*ssh.Client, error) {
 		AuthCallback: func(*ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 			return nil, ErrLoginRefused
 		},
-		// Nothing is sent or run yet, so the host key isn't checked. MPCs
-		// seem to share host keys, which change with the firmware, so
-		// checking them is left to the features that send something.
+		// The host key isn't checked. The Developer Panel's login sends no
+		// secret, and lets anyone on the network log in as root anyway.
+		// MPCs seem to share host keys, which change with the firmware, so
+		// pinning one would warn after every firmware update. Checking them
+		// is left to SSH key setup, once there's a key to protect.
 		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	}
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, config)

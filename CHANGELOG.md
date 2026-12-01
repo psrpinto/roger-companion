@@ -12,6 +12,7 @@ All notable changes to the app are documented here. The format follows [Keep a C
 - Stays connected to the active MPC, and reconnects when it comes back. Its card, and the Devices button, show whether it's connected, and why not.
 - If your MPC asks for an SSH key or a password, the app says so, and how to restore the Developer Panel's default login (root, no password): SSH keys and passwords aren't supported yet.
 - While the app isn't connected to an MPC, its main screen says how to connect one, or why the active MPC isn't connected and what to do about it.
+- A shell on your MPC, on the main screen while the app is connected to it. Type `exit` to end it, and start a new one from the button below it.
 - On macOS, the app explains why it needs local network access before macOS asks for it, and how to turn it on in System Settings if it was refused. Settings › Permissions shows whether access is allowed.
 
 ### Changed

@@ -20,11 +20,12 @@ import (
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
+	"github.com/psrpinto/roger-companion/internal/ui/shell"
 )
 
 // Window is the main window. It shows the home view, which says how to
-// connect an MPC until the app is connected, the devices, Settings or the
-// release notes.
+// connect an MPC until the app is connected and then runs a shell on it, the
+// devices, Settings or the release notes.
 type Window struct {
 	fyne.Window
 	app      fyne.App
@@ -83,7 +84,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(w.devicesButton, settingsCorner))
 	top := container.NewVBox(w.bar, widget.NewSeparator())
 
-	w.devices = devices.New(ctx, a, w.setDevice, w.ShowDevices)
+	w.devices = devices.New(ctx, a, w.setDevice, w.ShowDevices, shell.New)
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)

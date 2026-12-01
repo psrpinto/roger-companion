@@ -16,8 +16,9 @@ import (
 )
 
 // renderHome shows on the home view how to get connected, while the app isn't
-// connected to the active device or none is active. Once it's connected, the
-// view is empty. The steps to allow local network access are the gate's.
+// connected to the active device or none is active. Once it's connected, it
+// shows the connected view, if any. The steps to allow local network access
+// are the gate's.
 func (s *Screen) renderHome() {
 	names := map[string]any{}
 	if i := indexOf(s.paired, s.active); i >= 0 {
@@ -59,6 +60,9 @@ func (s *Screen) renderHome() {
 	}
 	if len(lines) == 0 {
 		s.home.Objects = nil
+		if s.conn.state == mpc.Connected && s.conn.view != nil {
+			s.home.Objects = []fyne.CanvasObject{s.conn.view}
+		}
 		s.home.Refresh()
 		return
 	}

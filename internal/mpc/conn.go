@@ -43,27 +43,41 @@ var (
 	errNoAnswer = errors.New("the MPC stopped answering")
 )
 
+// Client is a login to an MPC, which Connect keeps open while it reports
+// Connected.
+type Client struct {
+	ssh  *ssh.Client
+	done chan struct{}
+}
+
+// Done is closed once the login ends.
+func (c *Client) Done() <-chan struct{} {
+	return c.done
+}
+
 // Connect keeps the app logged in to host over SSH until ctx is done. It calls
-// update with Connecting first, then each time the state changes, with the
-// reason when it's Disconnected. It logs in again every 5 s while
-// it's disconnected.
-func Connect(ctx context.Context, host string, update func(State, error)) {
+// update with Connecting first, then each time the state changes: with the
+// login when it's Connected, and with the reason when it's Disconnected. It
+// logs in again every 5 s while it's disconnected.
+func Connect(ctx context.Context, host string, update func(State, *Client, error)) {
 	connect(ctx, net.JoinHostPort(host, "22"), defaultTiming, update)
 }
 
-func connect(ctx context.Context, addr string, tm timing, update func(State, error)) {
-	update(Connecting, nil)
+func connect(ctx context.Context, addr string, tm timing, update func(State, *Client, error)) {
+	update(Connecting, nil, nil)
 	for {
 		c, err := dial(ctx, addr)
 		if err == nil {
-			update(Connected, nil)
+			client := &Client{ssh: c, done: make(chan struct{})}
+			update(Connected, client, nil)
 			err = hold(ctx, c, addr, tm)
 			c.Close()
+			close(client.done)
 		}
 		if ctx.Err() != nil {
 			return
 		}
-		update(Disconnected, err)
+		update(Disconnected, nil, err)
 		select {
 		case <-ctx.Done():
 			return
