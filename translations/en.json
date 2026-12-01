@@ -84,6 +84,7 @@
     "Serial {{.Serial}}": "Serial {{.Serial}}",
     "Set up…": "Set up…",
     "Settings": "Settings",
+    "Shell": "Shell",
     "Source": "Source",
     "The shell couldn't start.": "The shell couldn't start.",
     "The shell ended.": "The shell ended.",

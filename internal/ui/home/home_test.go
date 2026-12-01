@@ -1,0 +1,136 @@
+package home
+
+import (
+	"testing"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/mpc"
+)
+
+// fakeView is a tool's view, which counts the times it was told it shows.
+type fakeView struct {
+	*widget.Label
+	shown int
+}
+
+func (v *fakeView) Shown() {
+	v.shown++
+}
+
+func TestOpen(t *testing.T) {
+	test.NewTempApp(t)
+	var made []*fakeView
+	tools := []Tool{{Name: "Shell", Icon: theme.ComputerIcon(), New: func(*mpc.Client) fyne.CanvasObject {
+		v := &fakeView{Label: widget.NewLabel("view")}
+		made = append(made, v)
+		return v
+	}}}
+	toolGuide := widget.NewLabel("guide")
+	h := New(tools, widget.NewLabel(""), toolGuide, func(int) {})
+
+	// Without a login, only the guide shows, and nothing is made.
+	view := h.Open(0).(*fyne.Container)
+	if len(made) != 0 || !shows(view, toolGuide) {
+		t.Fatal("tool made without a login, or the guide not shown")
+	}
+	h.Shown()
+
+	// A login makes the open tool's view, once, under the guide.
+	h.SetClient(&mpc.Client{})
+	if len(made) != 1 || !shows(view, made[0], toolGuide) {
+		t.Fatalf("%d views made, want 1 shown under the guide", len(made))
+	}
+	h.Close()
+	h.Open(0)
+	h.Shown()
+	if len(made) != 1 || made[0].shown != 1 {
+		t.Fatalf("%d views made and the first told %d times it shows, want 1 and 1", len(made), made[0].shown)
+	}
+
+	// Once the login ends, the view stays, under the guide.
+	h.SetClient(nil)
+	if !shows(view, made[0], toolGuide) {
+		t.Error("the view isn't kept once the login ended")
+	}
+
+	// The next login gets its own, made only when the tool opens.
+	h.Close()
+	h.SetClient(&mpc.Client{})
+	if len(made) != 1 {
+		t.Fatalf("%d views made while the tool was closed, want 1", len(made))
+	}
+	h.Open(0)
+	if len(made) != 2 || !shows(view, made[1], toolGuide) {
+		t.Fatalf("%d views made, want 2, the last shown", len(made))
+	}
+}
+
+func TestMenuOpens(t *testing.T) {
+	test.NewTempApp(t)
+	tools := []Tool{{Name: "Shell", Icon: theme.ComputerIcon()}, {Name: "Other", Icon: theme.ComputerIcon()}}
+	var opened []int
+	h := New(tools, widget.NewLabel(""), widget.NewLabel(""), func(i int) { opened = append(opened, i) })
+	w := test.NewWindow(h.Menu())
+	defer w.Close()
+	w.Resize(fyne.NewSize(800, 600))
+
+	grid := findGrid(h.Menu())
+	// A tile opens its tool each time it's chosen.
+	grid.Select(1)
+	grid.Select(1)
+	grid.Select(0)
+	if len(opened) != 3 || opened[0] != 1 || opened[1] != 1 || opened[2] != 0 {
+		t.Fatalf("opened %v, want [1 1 0]", opened)
+	}
+}
+
+// shows reports whether c shows objects, bottom to top, and nothing else.
+func shows(c *fyne.Container, objects ...fyne.CanvasObject) bool {
+	if len(c.Objects) != len(objects) {
+		return false
+	}
+	for i, o := range objects {
+		if !contains(c.Objects[i], o) {
+			return false
+		}
+	}
+	return true
+}
+
+// contains reports whether o is tree or within it.
+func contains(tree, o fyne.CanvasObject) bool {
+	if tree == o {
+		return true
+	}
+	if c, ok := tree.(*fyne.Container); ok {
+		for _, child := range c.Objects {
+			if contains(child, o) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// findGrid returns the grid in o's tree, or nil.
+func findGrid(o fyne.CanvasObject) *widget.GridWrap {
+	if g, ok := o.(*widget.GridWrap); ok {
+		return g
+	}
+	if s, ok := o.(*container.Scroll); ok {
+		return findGrid(s.Content)
+	}
+	if c, ok := o.(*fyne.Container); ok {
+		for _, child := range c.Objects {
+			if g := findGrid(child); g != nil {
+				return g
+			}
+		}
+	}
+	return nil
+}

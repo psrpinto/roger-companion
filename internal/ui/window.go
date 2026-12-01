@@ -4,6 +4,7 @@ package ui
 import (
 	"context"
 	"image/color"
+	"strconv"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -18,14 +19,16 @@ import (
 	"github.com/psrpinto/roger-companion/internal/mpc"
 	"github.com/psrpinto/roger-companion/internal/permission"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
+	"github.com/psrpinto/roger-companion/internal/ui/home"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
 	"github.com/psrpinto/roger-companion/internal/ui/shell"
+	apptheme "github.com/psrpinto/roger-companion/internal/ui/theme"
 )
 
-// Window is the main window. It shows the home view, which says how to
-// connect an MPC until the app is connected and then runs a shell on it, the
-// devices, Settings or the release notes.
+// Window is the main window. It shows the home view, a menu of the tools
+// that says above it how to connect an MPC until the app is connected, a
+// tool, the devices, Settings or the release notes.
 type Window struct {
 	fyne.Window
 	app      fyne.App
@@ -34,6 +37,8 @@ type Window struct {
 	body     *fyne.Container
 	settings fyne.CanvasObject
 	devices  *devices.Screen
+	tools    []home.Tool
+	home     *home.Home
 	// permissions is the Permissions section of Settings, or nil on systems
 	// that ask for none.
 	permissions *permissions.Status
@@ -45,7 +50,11 @@ type Window struct {
 	// title is the back button and the view's name, shown instead of the
 	// wordmark on every view but home. bar is laid out again when they swap.
 	bar, title *fyne.Container
-	titleName  *widget.Label
+	// titleName shows titleText, the view's name. It and backButton are in
+	// a tool's colour while a tool shows.
+	titleName  *widget.RichText
+	titleText  *widget.TextSegment
+	backButton *widget.Button
 	wordmark   *widget.Label
 	// updateDot marks the settings button while a new version is waiting.
 	updateDot *canvas.Rectangle
@@ -73,18 +82,29 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.updateDot.CornerRadius = 4
 	settingsCorner := container.NewStack(settingsButton, container.NewPadded(container.NewVBox(container.NewHBox(layout.NewSpacer(), w.updateDot))))
 	w.devicesButton = devices.NewButton(w.ShowDevices)
-	backButton := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), w.goBack)
-	backButton.Importance = widget.LowImportance
-	w.titleName = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	w.titleName.SizeName = theme.SizeNameHeadingText
+	w.backButton = widget.NewButtonWithIcon("", theme.NavigateBackIcon(), w.goBack)
+	w.backButton.Importance = widget.LowImportance
+	w.titleText = &widget.TextSegment{Style: widget.RichTextStyle{
+		ColorName: theme.ColorNameForeground,
+		SizeName:  theme.SizeNameHeadingText,
+		TextStyle: fyne.TextStyle{Bold: true},
+	}}
+	w.titleName = widget.NewRichText(w.titleText)
 	// The button centres its icon in the bar, but the heading's glyphs sit
 	// below the middle of their line, so the arrow is moved down to them.
 	lowered := layout.NewCustomPaddedLayout(theme.Padding(), 0, 0, 0)
-	w.title = container.NewHBox(container.New(lowered, backButton), w.titleName)
+	w.title = container.NewHBox(container.New(lowered, w.backButton), w.titleName)
 	w.bar = container.NewBorder(nil, nil, container.NewStack(w.wordmark, w.title), container.NewHBox(w.devicesButton, settingsCorner))
 	top := container.NewVBox(w.bar, widget.NewSeparator())
 
-	w.devices = devices.New(ctx, a, w.setDevice, w.ShowDevices, shell.New)
+	w.devices = devices.New(ctx, a, w.setDevice, w.ShowDevices, func(client *mpc.Client) {
+		// The home view is made once the screen is, with its guides.
+		if w.home != nil {
+			w.home.SetClient(client)
+		}
+	})
+	w.tools = []home.Tool{{Name: lang.L("Shell"), Icon: shell.Icon(), Color: apptheme.ColorNameBlue, New: shell.New}}
+	w.home = home.New(w.tools, w.devices.Guide(), w.devices.Guide(), w.showTool)
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)
@@ -105,6 +125,17 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	w.backItem = fyne.NewMenuItem(lang.L("Back"), w.goBack)
 	w.backItem.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyLeftBracket, Modifier: fyne.KeyModifierShortcutDefault}
 	w.Canvas().AddShortcut(w.backItem.Shortcut, func(fyne.Shortcut) { w.goBack() })
+	// The View menu opens each tool, the first nine with a shortcut.
+	var viewItems []*fyne.MenuItem
+	for i, tool := range w.tools {
+		item := fyne.NewMenuItem(tool.Name, func() { w.showTool(i) })
+		if i < 9 {
+			item.Shortcut = &desktop.CustomShortcut{KeyName: fyne.KeyName(strconv.Itoa(i + 1)), Modifier: fyne.KeyModifierShortcutDefault}
+			w.Canvas().AddShortcut(item.Shortcut, func(fyne.Shortcut) { w.showTool(i) })
+		}
+		viewItems = append(viewItems, item)
+	}
+	viewItems = append(viewItems, fyne.NewMenuItemSeparator(), w.backItem)
 	// Esc only reaches the canvas while no widget has focus.
 	w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
 		if e.Name == fyne.KeyEscape {
@@ -113,7 +144,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 	})
 	w.SetMainMenu(fyne.NewMainMenu(
 		fyne.NewMenu(lang.L("File"), settingsItem),
-		fyne.NewMenu(lang.L("View"), w.backItem),
+		fyne.NewMenu(lang.L("View"), viewItems...),
 	))
 	w.ShowHome()
 	w.SetMaster()
@@ -154,11 +185,23 @@ func (w *Window) setDevice(name string, state mpc.State) {
 	w.bar.Refresh()
 }
 
-// ShowHome shows the home view.
+// ShowHome shows the home view, the menu of the tools.
 func (w *Window) ShowHome() {
 	w.show(w.devices.View(), "", nil)
-	w.devices.HomeShown()
+	w.devices.ShowGated(w.home.Menu())
 	w.hide = w.devices.Hidden
+}
+
+// showTool shows tool i, a child of the home view.
+func (w *Window) showTool(i int) {
+	w.show(w.devices.View(), w.tools[i].Name, w.ShowHome)
+	w.setTitle(w.tools[i].Name, w.tools[i].Color)
+	w.devices.ShowGated(w.home.Open(i))
+	w.home.Shown()
+	w.hide = func() {
+		w.devices.Hidden()
+		w.home.Close()
+	}
 }
 
 // SetUpdateAvailable shows or hides the dot that marks a new version on the
@@ -180,7 +223,7 @@ func (w *Window) show(view fyne.CanvasObject, name string, back func()) {
 	}
 	w.body.Objects = []fyne.CanvasObject{view}
 	w.body.Refresh()
-	w.titleName.SetText(name)
+	w.setTitle(name, theme.ColorNameForeground)
 	if back == nil {
 		w.title.Hide()
 		w.wordmark.Show()
@@ -192,6 +235,15 @@ func (w *Window) show(view fyne.CanvasObject, name string, back func()) {
 	w.back = back
 	w.backItem.Disabled = back == nil
 	w.MainMenu().Refresh()
+}
+
+// setTitle shows name in the top bar, with the back button, in the theme
+// colour colorName.
+func (w *Window) setTitle(name string, colorName fyne.ThemeColorName) {
+	w.titleText.Text = name
+	w.titleText.Style.ColorName = colorName
+	w.titleName.Refresh()
+	w.backButton.SetIcon(theme.NewColoredResource(theme.NavigateBackIcon(), colorName))
 }
 
 // goBack leaves the view shown, unless it's the home view.

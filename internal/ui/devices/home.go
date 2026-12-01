@@ -15,11 +15,39 @@ import (
 	"github.com/psrpinto/roger-companion/internal/mpc"
 )
 
-// renderHome shows on the home view how to get connected, while the app isn't
-// connected to the active device or none is active. Once it's connected, it
-// shows the connected view, if any. The steps to allow local network access
+// guide says how to get connected, while the app isn't connected to the
+// active device or none is active.
+type guide struct {
+	overlay *overlay
+	box     *fyne.Container
+	// activity spins while the app connects.
+	activity *widget.Activity
+}
+
+// Guide returns an overlay that says how to get connected, over the view
+// it's stacked on, while the app isn't connected to the active device or
+// none is active. It's hidden otherwise. Each call returns a new one, so
+// that several views can show it. The steps to allow local network access
 // are the gate's.
-func (s *Screen) renderHome() {
+func (s *Screen) Guide() fyne.CanvasObject {
+	box := container.NewVBox()
+	// A column as wide as a card.
+	width := canvas.NewRectangle(color.Transparent)
+	width.SetMinSize(fyne.NewSize(cardWidth, 0))
+	g := &guide{overlay: newOverlay(container.NewStack(width, box)), box: box, activity: widget.NewActivity()}
+	s.guides = append(s.guides, g)
+	s.renderGuide(g)
+	return g.overlay
+}
+
+// renderGuides shows in each guide how to get connected.
+func (s *Screen) renderGuides() {
+	for _, g := range s.guides {
+		s.renderGuide(g)
+	}
+}
+
+func (s *Screen) renderGuide(g *guide) {
 	names := map[string]any{}
 	if i := indexOf(s.paired, s.active); i >= 0 {
 		names["Name"] = s.name(s.paired[i])
@@ -41,7 +69,7 @@ func (s *Screen) renderHome() {
 	case s.conn.state == mpc.Connected, s.conn.state == mpc.Connecting && !s.conn.slow:
 	case s.conn.state == mpc.Connecting:
 		connecting = true
-		lines = []fyne.CanvasObject{container.NewCenter(container.NewHBox(s.homeActivity, widget.NewLabel(lang.L("Connecting to {{.Name}}…", names))))}
+		lines = []fyne.CanvasObject{container.NewCenter(container.NewHBox(g.activity, widget.NewLabel(lang.L("Connecting to {{.Name}}…", names))))}
 	case errors.Is(s.conn.err, mpc.ErrSSHOff):
 		lines = append([]fyne.CanvasObject{heading(lang.L("Turn on the Developer Panel"))},
 			developerPanelText(lang.L("Connecting to your MPC needs its Developer Panel. On your MPC, open Menu › Preferences › Enhancements and turn on Developer Panel. You'll be connected to {{.Name}} as soon as the Developer Panel is on.", names))...)
@@ -54,28 +82,24 @@ func (s *Screen) renderHome() {
 		}
 	}
 	if connecting {
-		s.homeActivity.Start()
+		g.activity.Start()
 	} else {
-		s.homeActivity.Stop()
+		g.activity.Stop()
 	}
 	if len(lines) == 0 {
-		s.home.Objects = nil
-		if s.conn.state == mpc.Connected && s.conn.view != nil {
-			s.home.Objects = []fyne.CanvasObject{s.conn.view}
-		}
-		s.home.Refresh()
+		g.box.Objects = nil
+		g.overlay.Hide()
 		return
 	}
 	if !connecting {
 		open := widget.NewButton(lang.L("Open Devices"), s.onOpen)
 		open.Importance = widget.HighImportance
-		// Labels inset their text, buttons don't: the padding lines it up.
-		inset := layout.NewCustomPaddedLayout(theme.Padding(), 0, theme.InnerPadding(), 0)
+		// Labels inset their text, buttons don't: the padding lines it up,
+		// and leaves as much room under it as there is above the heading.
+		inset := layout.NewCustomPaddedLayout(theme.Padding(), theme.InnerPadding(), theme.InnerPadding(), 0)
 		lines = append(lines, container.New(inset, container.NewHBox(open)))
 	}
-	// A column as wide as a card, in the middle of the view.
-	width := canvas.NewRectangle(color.Transparent)
-	width.SetMinSize(fyne.NewSize(cardWidth, 0))
-	s.home.Objects = []fyne.CanvasObject{container.NewCenter(container.NewStack(width, container.NewVBox(lines...)))}
-	s.home.Refresh()
+	g.box.Objects = lines
+	g.box.Refresh()
+	g.overlay.Show()
 }

@@ -16,9 +16,6 @@ import (
 	"github.com/psrpinto/roger-companion/internal/permission"
 )
 
-// connectedText is what the test's connected view says.
-const connectedText = "Connected view"
-
 var (
 	live = discovery.Device{ID: "live", Name: "MPC Live", Host: "mpc-live.local"}
 	one  = discovery.Device{ID: "one", Name: "MPC One", Host: "mpc-one.local"}
@@ -115,7 +112,7 @@ func TestConnectionDenied(t *testing.T) {
 	h.runUI()
 	c.update(mpc.Disconnected, mpc.ErrSSHOff)
 	h.runUI()
-	assertLabel(t, s.home, lang.L("Turn on the Developer Panel"))
+	assertLabel(t, h.home, lang.L("Turn on the Developer Panel"))
 	if h.accessChecks != 1 {
 		t.Fatalf("checked access %d times, want 1", h.accessChecks)
 	}
@@ -141,7 +138,7 @@ func TestNotRequested(t *testing.T) {
 	h.app.Preferences().RemoveValue("permissions.localNetwork.requested")
 	s = h.screen()
 	h.assertStatus(xse.Name, mpc.Disconnected)
-	s.HomeShown()
+	s.ShowGated(widget.NewLabel(""))
 	findButton(t, s.View(), lang.L("Continue"))
 	select {
 	case c := <-h.conns:
@@ -156,8 +153,8 @@ func TestHome(t *testing.T) {
 	names := map[string]any{"Name": xse.Name}
 
 	// Nothing paired: how to pair one, from Devices.
-	assertLabel(t, s.home, lang.L("Connect your MPC"))
-	test.Tap(findButton(t, s.home, lang.L("Open Devices")))
+	assertLabel(t, h.home, lang.L("Connect your MPC"))
+	test.Tap(findButton(t, h.home, lang.L("Open Devices")))
 	if h.opened != 1 {
 		t.Fatalf("opened %d times, want 1", h.opened)
 	}
@@ -166,12 +163,12 @@ func TestHome(t *testing.T) {
 	connectingDelay = 0
 	s.pair(xse)
 	c := h.connected(xse.Host)
-	if hasLabel(s.home, lang.L("Connecting to {{.Name}}…", names)) {
+	if hasLabel(h.home, lang.L("Connecting to {{.Name}}…", names)) {
 		t.Error("connecting shown at once")
 	}
 	h.runUI()
-	assertLabel(t, s.home, lang.L("Connecting to {{.Name}}…", names))
-	if hasButton(s.home, lang.L("Open Devices")) {
+	assertLabel(t, h.home, lang.L("Connecting to {{.Name}}…", names))
+	if hasButton(h.home, lang.L("Open Devices")) {
 		t.Error("Open Devices shown while connecting")
 	}
 
@@ -185,31 +182,32 @@ func TestHome(t *testing.T) {
 	} {
 		c.update(mpc.Disconnected, tt.err)
 		h.runUI()
-		assertLabel(t, s.home, tt.want)
-		findButton(t, s.home, lang.L("Open Devices"))
+		assertLabel(t, h.home, tt.want)
+		findButton(t, h.home, lang.L("Open Devices"))
 	}
 
-	// Connected: the connected view, made once per login, and kept while
-	// other things change.
+	// Connected: nothing to say, and the login is told once, though other
+	// things change.
 	c.update(mpc.Connected, nil)
 	h.runUI()
-	assertLabel(t, s.home, connectedText)
-	s.update([]discovery.Device{xse}, nil)
-	assertLabel(t, s.home, connectedText)
-	if h.views != 1 {
-		t.Fatalf("%d connected views made, want 1", h.views)
+	if h.guide.Visible() {
+		t.Error("guide shown while connected")
 	}
-	// Losing the connection drops it; the next login gets its own.
+	s.update([]discovery.Device{xse}, nil)
+	if h.client == nil || h.logins != 1 {
+		t.Fatalf("told %d logins, last %v; want 1, not nil", h.logins, h.client)
+	}
+	// Losing the connection ends the login; the next one is told again.
 	c.update(mpc.Disconnected, context.DeadlineExceeded)
 	h.runUI()
-	if hasLabel(s.home, connectedText) {
-		t.Error("connected view shown while disconnected")
+	if h.client != nil {
+		t.Error("login not ended on disconnecting")
 	}
+	assertLabel(t, h.home, lang.L("Can't reach {{.Name}}", names))
 	c.update(mpc.Connected, nil)
 	h.runUI()
-	assertLabel(t, s.home, connectedText)
-	if h.views != 2 {
-		t.Fatalf("%d connected views made, want 2", h.views)
+	if h.client == nil || h.logins != 2 {
+		t.Fatalf("told %d logins, last %v; want 2, not nil", h.logins, h.client)
 	}
 
 	// Forgetting the active device leaves none connected while several are
@@ -217,13 +215,16 @@ func TestHome(t *testing.T) {
 	s.pair(one)
 	s.pair(live)
 	s.forget(xse.ID)
-	assertLabel(t, s.home, lang.L("Make one of your paired MPCs active in Devices."))
+	if h.client != nil {
+		t.Error("login not ended on forgetting the active device")
+	}
+	assertLabel(t, h.home, lang.L("Make one of your paired MPCs active in Devices."))
 	// The only one left becomes active.
 	s.forget(live.ID)
 	assertActive(t, s, one.ID)
 	h.connected(one.Host)
 	s.forget(one.ID)
-	assertLabel(t, s.home, lang.L("Connect your MPC"))
+	assertLabel(t, h.home, lang.L("Connect your MPC"))
 }
 
 func TestForget(t *testing.T) {
@@ -321,10 +322,15 @@ type harness struct {
 	conns chan fakeConn
 	// ui receives the updates to run on the UI goroutine.
 	ui chan func()
-	// opened counts the times the home view opened the screen.
+	// opened counts the times a guide opened the screen.
 	opened int
-	// views counts the connected views made.
-	views int
+	// guide is the guide the test checks, and home what it shows.
+	guide fyne.CanvasObject
+	home  *fyne.Container
+	// client is the last login onLogin was told, and logins counts the
+	// ones that weren't nil.
+	client *mpc.Client
+	logins int
 	// denied makes the system refuse local network access, and
 	// accessChecks counts the times the screen asked.
 	denied       bool
@@ -353,7 +359,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() {
 		check, connect, checkAccess, do, connectingDelay = oldCheck, oldConnect, oldAccess, oldDo, oldDelay
 	})
-	// Only TestHome waits for the home view to say it's connecting.
+	// Only TestHome waits for the guide to say it's connecting.
 	connectingDelay = time.Hour
 	check = func(ctx context.Context, string string) error {
 		select {
@@ -384,10 +390,14 @@ func newHarness(t *testing.T) *harness {
 func (h *harness) screen() *Screen {
 	s := New(h.ctx, h.app, func(name string, state mpc.State) {
 		h.status.name, h.status.state = name, state
-	}, func() { h.opened++ }, func(*mpc.Client) fyne.CanvasObject {
-		h.views++
-		return widget.NewLabel(connectedText)
+	}, func() { h.opened++ }, func(client *mpc.Client) {
+		h.client = client
+		if client != nil {
+			h.logins++
+		}
 	})
+	h.guide = s.Guide()
+	h.home = s.guides[len(s.guides)-1].box
 	s.visit = h.ctx
 	s.checkEvery = time.Millisecond
 	return s

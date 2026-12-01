@@ -27,10 +27,17 @@ var (
 	lightAccent = rgb(0xc0, 0x2b, 0x33)
 )
 
+// ColorNameBlue is a tool's colour: its icon in the menu and its name in the
+// top bar are drawn in it, as the MPC gives its modes colours of their own.
+// As text, it reaches 4.5:1 on the background, and as an icon, 3:1 under the
+// hover highlight.
+const ColorNameBlue fyne.ThemeColorName = "blue"
+
 // dark follows the shades of JetBrains IDEs' High Contrast theme: a black
 // background, white text and bluish-grey surfaces.
 var dark = map[fyne.ThemeColorName]color.Color{
 	fynetheme.ColorNameBackground:                rgb(0x00, 0x00, 0x00),
+	ColorNameBlue:                                rgb(0x5a, 0xb4, 0xf0),
 	fynetheme.ColorNameButton:                    rgb(0x1e, 0x1e, 0x24),
 	fynetheme.ColorNameDisabledButton:            rgb(0x12, 0x12, 0x16),
 	fynetheme.ColorNameDisabled:                  rgb(0x6e, 0x6e, 0x78),
@@ -66,6 +73,7 @@ var dark = map[fyne.ThemeColorName]color.Color{
 
 var light = map[fyne.ThemeColorName]color.Color{
 	fynetheme.ColorNameBackground:                rgb(0xf6, 0xf6, 0xf7),
+	ColorNameBlue:                                rgb(0x1f, 0x6c, 0xb0),
 	fynetheme.ColorNameButton:                    rgb(0xe9, 0xea, 0xec),
 	fynetheme.ColorNameDisabledButton:            rgb(0xee, 0xef, 0xf0),
 	fynetheme.ColorNameDisabled:                  rgb(0xa9, 0xab, 0xb0),

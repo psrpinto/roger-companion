@@ -54,7 +54,7 @@ var (
 	// checkAccess says whether the app may reach the local network. Tests
 	// replace it.
 	checkAccess = permission.CheckLocalNetwork
-	// connectingDelay is how long the home view waits before it says the app
+	// connectingDelay is how long the guides wait before they say the app
 	// is connecting, so a quick connection doesn't flash it. Tests replace it.
 	connectingDelay = time.Second
 	// do runs a pairing's or the connection's update on the UI goroutine.
@@ -82,11 +82,11 @@ type Screen struct {
 	// onStatus is told the active device's name and connection state, or
 	// an empty name while none is active.
 	onStatus func(name string, state mpc.State)
-	// onOpen opens the screen, from the home view.
+	// onOpen opens the screen, from a guide.
 	onOpen func()
-	// connectedView returns what the home view shows while the app is
-	// connected to the active device, with its login. It may be nil.
-	connectedView func(*mpc.Client) fyne.CanvasObject
+	// onLogin is told each login to the active device, and nil once it
+	// ends.
+	onLogin func(*mpc.Client)
 
 	// The rest is only used on the UI goroutine.
 	found []discovery.Device
@@ -110,15 +110,13 @@ type Screen struct {
 	// byAddress pairs a device the search doesn't find, by the address typed
 	// in address, with the name typed in addressName, if any. addressNote
 	// says why the address can't be paired.
-	// home is the home view, and homeActivity its spinner while the app
-	// connects.
-	home         *fyne.Container
-	homeActivity *widget.Activity
-	byAddress    fyne.CanvasObject
-	addressName  *widget.Entry
-	address      *widget.Entry
-	addressPair  *widget.Button
-	addressNote  *widget.Label
+	// guides say how to get connected.
+	guides      []*guide
+	byAddress   fyne.CanvasObject
+	addressName *widget.Entry
+	address     *widget.Entry
+	addressPair *widget.Button
+	addressNote *widget.Label
 	// manual is the device being paired by its address, or nil.
 	manual *discovery.Device
 }
@@ -133,33 +131,31 @@ type connection struct {
 	err   error
 	// slow is set once the app has been connecting for connectingDelay.
 	slow bool
-	// view is what the home view shows while the app is connected, or nil.
-	view fyne.CanvasObject
+	// client is the login to the device while the app is connected, or nil.
+	client *mpc.Client
 }
 
 // New returns the screen, and connects to the active device, if any, once the
 // user has asked for local network access.
 // onStatus is told each change to the active device or its connection, and
-// onOpen opens the screen from the home view. connectedView returns what the
-// home view shows for each login to the active device, while it lasts; it
-// may be nil. The connection, searches and pairings stop when ctx is done.
-func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.State), onOpen func(), connectedView func(*mpc.Client) fyne.CanvasObject) *Screen {
+// onOpen opens the screen from a guide. onLogin is told each login to the
+// active device, and nil once it ends; it may be nil. The connection,
+// searches and pairings stop when ctx is done.
+func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.State), onOpen func(), onLogin func(*mpc.Client)) *Screen {
 	s := &Screen{
-		ctx:           ctx,
-		app:           a,
-		prefs:         a.Preferences(),
-		onStatus:      onStatus,
-		onOpen:        onOpen,
-		connectedView: connectedView,
-		home:          container.NewStack(),
-		homeActivity:  widget.NewActivity(),
-		pairings:      map[string]*pairing{},
-		names:         map[string]string{},
-		rename:        widget.NewEntry(),
-		checkEvery:    checkInterval,
-		status:        widget.NewLabel(lang.L("Looking for MPCs…")),
-		pairedBox:     container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
-		othersBox:     container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		ctx:        ctx,
+		app:        a,
+		prefs:      a.Preferences(),
+		onStatus:   onStatus,
+		onOpen:     onOpen,
+		onLogin:    onLogin,
+		pairings:   map[string]*pairing{},
+		names:      map[string]string{},
+		rename:     widget.NewEntry(),
+		checkEvery: checkInterval,
+		status:     widget.NewLabel(lang.L("Looking for MPCs…")),
+		pairedBox:  container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
+		othersBox:  container.New(layout.NewCustomPaddedVBoxLayout(2 * theme.Padding())),
 	}
 	if data := s.prefs.String(pairedKey); data != "" {
 		if err := json.Unmarshal([]byte(data), &s.paired); err != nil {
@@ -197,9 +193,9 @@ func New(ctx context.Context, a fyne.App, onStatus func(name string, state mpc.S
 	return s
 }
 
-// View returns the view of both the screen and the home view, whichever was
-// shown last. Until the app may reach the local network, it shows the steps
-// to allow it instead.
+// View returns the view of both the screen and the views ShowGated shows,
+// whichever was shown last. Until the app may reach the local network, it
+// shows the steps to allow it instead.
 func (s *Screen) View() fyne.CanvasObject {
 	return s.gate.View()
 }
@@ -216,10 +212,11 @@ func (s *Screen) Shown() {
 	})
 }
 
-// HomeShown shows the home view in View, or the steps to allow local
-// network access until the app has it. Call it when the home view is shown.
-func (s *Screen) HomeShown() {
-	s.startGate(s.startVisit(), s.home, func(context.Context) { s.allowed() })
+// ShowGated shows content in View, or the steps to allow local network
+// access until the app has it. Call it when a view that needs the local
+// network, other than the screen, is shown.
+func (s *Screen) ShowGated(content fyne.CanvasObject) {
+	s.startGate(s.startVisit(), content, func(context.Context) { s.allowed() })
 }
 
 // startVisit ends the last visit, and starts one that lasts until Hidden.
@@ -250,7 +247,7 @@ func (s *Screen) allowed() {
 }
 
 // Hidden stops the search, the checks and any pairing. Call it when the
-// screen or the home view is left. The devices found stay listed.
+// screen or a view ShowGated showed is left. The devices found stay listed.
 func (s *Screen) Hidden() {
 	if s.stop != nil {
 		s.stop()
@@ -468,6 +465,9 @@ func (s *Screen) connectActive() {
 	if s.conn.stop != nil {
 		s.conn.stop()
 	}
+	if s.conn.client != nil {
+		s.login(nil)
+	}
 	s.conn = connection{}
 	if i := indexOf(s.paired, s.active); i >= 0 {
 		host := s.paired[i].Host
@@ -481,7 +481,7 @@ func (s *Screen) connectActive() {
 				do(func() {
 					if ctx.Err() == nil {
 						s.conn.slow = true
-						s.renderHome()
+						s.renderGuides()
 					}
 				})
 			}
@@ -501,9 +501,9 @@ func (s *Screen) connectActive() {
 				// Done means another device is active now.
 				if ctx.Err() == nil {
 					s.conn.state, s.conn.err = state, err
-					s.conn.view = nil
-					if client != nil && s.connectedView != nil {
-						s.conn.view = s.connectedView(client)
+					if client != s.conn.client {
+						s.conn.client = client
+						s.login(client)
 					}
 					if permission.IsDenied(err) {
 						s.gate.Denied()
@@ -515,6 +515,13 @@ func (s *Screen) connectActive() {
 		})
 	}
 	s.notify()
+}
+
+// login tells onLogin of a login to the active device, or nil once it ends.
+func (s *Screen) login(client *mpc.Client) {
+	if s.onLogin != nil {
+		s.onLogin(client)
+	}
 }
 
 // notify tells onStatus the active device's name and connection state.
@@ -552,10 +559,10 @@ func (s *Screen) others() []discovery.Device {
 	})
 }
 
-// render lists the paired devices and the others, and shows on the home view
+// render lists the paired devices and the others, and shows in the guides
 // how to get connected.
 func (s *Screen) render() {
-	s.renderHome()
+	s.renderGuides()
 	// The active device first, then the others in the order they were
 	// paired.
 	var paired []fyne.CanvasObject

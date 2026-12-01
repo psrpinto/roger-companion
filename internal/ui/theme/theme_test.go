@@ -10,6 +10,7 @@ import (
 )
 
 var colorNames = []fyne.ThemeColorName{
+	ColorNameBlue,
 	fynetheme.ColorNameBackground,
 	fynetheme.ColorNameButton,
 	fynetheme.ColorNameDisabledButton,
@@ -75,12 +76,27 @@ func TestTextContrast(t *testing.T) {
 		{fynetheme.ColorNameHyperlink, fynetheme.ColorNameBackground},
 		{fynetheme.ColorNameSuccess, fynetheme.ColorNameBackground},
 		{fynetheme.ColorNameSuccess, fynetheme.ColorNameInputBackground},
+		// A tool's name in the top bar.
+		{ColorNameBlue, fynetheme.ColorNameBackground},
 	}
 	for variant, palette := range palettes {
 		for _, p := range pairs {
 			background := over(palette[fynetheme.ColorNameBackground], palette[p.background])
 			if ratio := contrast(palette[p.text], background); ratio < 4.5 {
 				t.Errorf("%s: %s on %s has contrast %.2f, want at least 4.5", variant, p.text, p.background, ratio)
+			}
+		}
+	}
+}
+
+// TestIconContrast checks that coloured icons reach 3:1 (WCAG AA for
+// graphics) on the background, and under the hover highlight, as in the menu.
+func TestIconContrast(t *testing.T) {
+	for variant, palette := range palettes {
+		background := palette[fynetheme.ColorNameBackground]
+		for _, b := range []color.Color{background, over(background, palette[fynetheme.ColorNameHover])} {
+			if ratio := contrast(palette[ColorNameBlue], b); ratio < 3 {
+				t.Errorf("%s: %s has contrast %.2f, want at least 3", variant, ColorNameBlue, ratio)
 			}
 		}
 	}
