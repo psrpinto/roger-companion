@@ -14,6 +14,7 @@ All notable changes to the app are documented here. The format follows [Keep a C
 - The main screen is a menu of the app's tools, like the MPC's own Menu. Each opens in the window, and Back returns to the menu. The View menu opens them too, with ⌘1, ⌘2 and so on (Ctrl on Windows and Linux).
 - While the app isn't connected to an MPC, the main screen, and any tool that needs the MPC, say how to connect one, or why the active MPC isn't connected and what to do about it.
 - A shell on your MPC, the Shell tool. It keeps running while you're elsewhere in the app, until the app disconnects. Type `exit` to end it, and start a new one from the button below it.
+- A file manager, the Files tool: this device's files and your MPC's side by side. Copy files and folders either way, or drop them on the window to copy them to the MPC. Create folders, and rename and delete files, on either side. It goes through the same connection as everything else, so there's nothing more to turn on on the MPC.
 - On macOS, the app explains why it needs local network access before macOS asks for it, and how to turn it on in System Settings if it was refused. Settings › Permissions shows whether access is allowed.
 
 ### Changed

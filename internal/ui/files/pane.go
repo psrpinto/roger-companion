@@ -1,0 +1,377 @@
+package files
+
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/files"
+)
+
+// pane shows a folder of this device or of the MPC, and copies, renames and
+// deletes what's in it.
+type pane struct {
+	widget.BaseWidget
+	fs files.FS
+	// place names where the files are in messages, such as "the MPC".
+	place string
+	// onCopy copies the item at path to the other pane.
+	onCopy func(path string)
+	// The rest is only used on the UI goroutine.
+	// dir is the folder shown, empty until the first one is listed.
+	dir string
+	// entries are dir's files and folders, as listed.
+	entries  []files.Entry
+	selected widget.ListItemID
+	// loads counts the listings started, so only the last one shows.
+	loads int
+
+	content                                      fyne.CanvasObject
+	list                                         *fileList
+	path                                         *widget.Entry
+	status                                       *widget.Label
+	up, refresh, copy, newFolder, rename, remove *widget.Button
+}
+
+// newPane returns a pane of f's files, titled title, that names them place in
+// messages. Its copy button is labelled copyLabel, with copyIcon.
+func newPane(f files.FS, title, place, copyLabel string, copyIcon fyne.Resource) *pane {
+	p := &pane{fs: f, place: place, selected: -1}
+	p.ExtendBaseWidget(p)
+
+	p.list = newFileList(func() int { return len(p.entries) },
+		func() fyne.CanvasObject { return newRow(p.list.Select, p.open) },
+		func(id widget.ListItemID, o fyne.CanvasObject) { o.(*row).set(id, p.entries[id]) },
+		func() { p.open(p.selected) })
+	p.list.OnSelected = func(id widget.ListItemID) {
+		p.selected = id
+		p.updateActions()
+	}
+	p.list.OnUnselected = func(widget.ListItemID) {
+		p.selected = -1
+		p.updateActions()
+	}
+
+	p.path = widget.NewEntry()
+	p.path.OnSubmitted = func(typed string) {
+		dir, ok := p.fs.Clean(strings.TrimSpace(typed))
+		if !ok {
+			p.showStatus(lang.L("Type a full path, starting from the top folder."))
+			return
+		}
+		p.load(dir, "")
+	}
+	p.up = widget.NewButtonWithIcon("", theme.MoveUpIcon(), func() {
+		if p.dir != "" {
+			p.load(p.fs.Parent(p.dir), p.fs.Base(p.dir))
+		}
+	})
+	p.refresh = widget.NewButtonWithIcon("", theme.ViewRefreshIcon(), p.reload)
+	for _, b := range []*widget.Button{p.up, p.refresh} {
+		b.Importance = widget.LowImportance
+	}
+
+	p.copy = widget.NewButtonWithIcon(copyLabel, copyIcon, func() {
+		if e, ok := p.selection(); ok {
+			p.onCopy(p.fs.Join(p.dir, e.Name))
+		}
+	})
+	p.copy.Importance = widget.HighImportance
+	// Fyne has no tooltips, so the only button without a label is New
+	// folder, whose icon is common.
+	p.newFolder = widget.NewButtonWithIcon("", theme.FolderNewIcon(), p.askNewFolder)
+	p.newFolder.Importance = widget.LowImportance
+	p.rename = widget.NewButton(lang.L("Rename"), p.askRename)
+	p.remove = widget.NewButton(lang.L("Delete"), p.askDelete)
+
+	p.status = widget.NewLabel("")
+	p.status.Wrapping = fyne.TextWrapWord
+	p.status.Importance = widget.DangerImportance
+	p.status.Hide()
+
+	heading := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.path)
+	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
+	actions := container.NewHBox(p.copy, layout.NewSpacer(), p.rename, p.remove)
+	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, p.list)
+	p.updateActions()
+	return p
+}
+
+func (p *pane) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(p.content)
+}
+
+// start lists the folder the files start in.
+func (p *pane) start() {
+	go func() {
+		home, err := p.fs.Home()
+		do(func() {
+			if err != nil {
+				p.showStatus(describe(lang.L("Couldn't open {{.Place}}'s files.", map[string]any{"Place": p.place}), err))
+				return
+			}
+			p.load(home, "")
+		})
+	}()
+}
+
+// load lists dir, then shows it with the item named selectName selected, if
+// there's one. If it can't, the folder shown stays, and the status says why.
+func (p *pane) load(dir, selectName string) {
+	p.loadSaying(dir, selectName, "")
+}
+
+// loadSaying loads dir as load does, and then says status, a problem, unless
+// it's empty.
+func (p *pane) loadSaying(dir, selectName, status string) {
+	p.loads++
+	load := p.loads
+	go func() {
+		entries, err := p.fs.ReadDir(dir)
+		do(func() {
+			if load != p.loads {
+				return
+			}
+			if err != nil {
+				p.path.SetText(p.dir)
+				p.showStatus(describe(lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": dir}), err))
+				return
+			}
+			p.show(dir, entries, selectName)
+			if status != "" {
+				p.showStatus(status)
+			}
+		})
+	}()
+}
+
+// reload lists the folder shown again, keeping the selection.
+func (p *pane) reload() {
+	if p.dir == "" {
+		p.start()
+		return
+	}
+	name := ""
+	if e, ok := p.selection(); ok {
+		name = e.Name
+	}
+	p.load(p.dir, name)
+}
+
+// show shows entries, dir's files and folders, with the item named selectName
+// selected, if there's one. Hidden files, whose names start with a dot, aren't
+// shown, and folders come first.
+func (p *pane) show(dir string, entries []files.Entry, selectName string) {
+	entries = slices.DeleteFunc(entries, func(e files.Entry) bool { return strings.HasPrefix(e.Name, ".") })
+	slices.SortFunc(entries, func(a, b files.Entry) int {
+		if a.Dir() != b.Dir() {
+			if a.Dir() {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.Name, b.Name))
+	})
+	moved := dir != p.dir
+	p.dir = dir
+	p.entries = entries
+	p.path.SetText(dir)
+	p.hideStatus()
+	p.list.UnselectAll()
+	p.selected = -1
+	p.list.Refresh()
+	if moved {
+		p.list.ScrollToTop()
+	}
+	if i := slices.IndexFunc(entries, func(e files.Entry) bool { return e.Name == selectName }); selectName != "" && i >= 0 {
+		p.list.Select(i)
+	}
+	p.updateActions()
+}
+
+// open opens item id if it's a folder.
+func (p *pane) open(id widget.ListItemID) {
+	if id < 0 || id >= len(p.entries) || !p.entries[id].Dir() {
+		return
+	}
+	p.load(p.fs.Join(p.dir, p.entries[id].Name), "")
+}
+
+// selection returns the item selected, if there's one.
+func (p *pane) selection() (files.Entry, bool) {
+	if p.selected < 0 || p.selected >= len(p.entries) {
+		return files.Entry{}, false
+	}
+	return p.entries[p.selected], true
+}
+
+// updateActions enables the actions that can be done.
+func (p *pane) updateActions() {
+	_, selected := p.selection()
+	for _, b := range []*widget.Button{p.copy, p.rename, p.remove} {
+		if selected {
+			b.Enable()
+		} else {
+			b.Disable()
+		}
+	}
+	if p.dir == "" {
+		p.newFolder.Disable()
+	} else {
+		p.newFolder.Enable()
+	}
+	if p.dir == "" || p.fs.Parent(p.dir) == p.dir {
+		p.up.Disable()
+	} else {
+		p.up.Enable()
+	}
+}
+
+// showStatus says text, a problem, under the listing.
+func (p *pane) showStatus(text string) {
+	p.status.SetText(text)
+	p.status.Show()
+}
+
+func (p *pane) hideStatus() {
+	p.status.Hide()
+}
+
+// askNewFolder asks for a name, and creates a folder with it.
+func (p *pane) askNewFolder() {
+	p.askName(lang.L("New folder"), lang.L("Create"), "", func(name string) {
+		p.change(func() error { return p.fs.Mkdir(p.fs.Join(p.dir, name)) },
+			lang.L("Couldn't create {{.Name}}.", map[string]any{"Name": name}), name)
+	})
+}
+
+// askRename asks for a new name for the item selected, and renames it.
+func (p *pane) askRename() {
+	e, ok := p.selection()
+	if !ok {
+		return
+	}
+	p.askName(lang.L("Rename {{.Name}}", map[string]any{"Name": e.Name}), lang.L("Rename"), e.Name, func(name string) {
+		if name == e.Name {
+			return
+		}
+		p.change(func() error { return p.fs.Rename(p.fs.Join(p.dir, e.Name), p.fs.Join(p.dir, name)) },
+			lang.L("Couldn't rename {{.Name}}.", map[string]any{"Name": e.Name}), name)
+	})
+}
+
+// askDelete asks whether to delete the item selected, and deletes it.
+func (p *pane) askDelete() {
+	e, ok := p.selection()
+	if !ok {
+		return
+	}
+	message := lang.L("{{.Name}} will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
+	if e.Dir() && !e.Link {
+		message = lang.L("{{.Name}} and everything in it will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
+	}
+	confirm := dialog.NewConfirm(lang.L("Delete {{.Name}}?", map[string]any{"Name": e.Name}), message, func(ok bool) {
+		if ok {
+			p.change(func() error { return p.fs.RemoveAll(p.fs.Join(p.dir, e.Name)) },
+				lang.L("Couldn't delete {{.Name}}.", map[string]any{"Name": e.Name}), "")
+		}
+	}, windowOf(p))
+	confirm.SetConfirmText(lang.L("Delete"))
+	confirm.SetDismissText(lang.L("Cancel"))
+	confirm.SetConfirmImportance(widget.DangerImportance)
+	confirm.Show()
+}
+
+// askName asks for a name in a dialog titled title, filled with name, and
+// calls done with it once the user confirms with the button labelled confirm.
+func (p *pane) askName(title, confirm, name string, done func(string)) {
+	entry := widget.NewEntry()
+	entry.SetText(name)
+	entry.Validator = validName
+	form := dialog.NewForm(title, confirm, lang.L("Cancel"), []*widget.FormItem{widget.NewFormItem(lang.L("Name"), entry)}, func(ok bool) {
+		if ok {
+			done(strings.TrimSpace(entry.Text))
+		}
+	}, windowOf(p))
+	form.Resize(fyne.NewSize(360, form.MinSize().Height))
+	form.Show()
+	if c := fyne.CurrentApp().Driver().CanvasForObject(p); c != nil {
+		c.Focus(entry)
+	}
+}
+
+// validName checks a name typed for a file or folder.
+func validName(name string) error {
+	name = strings.TrimSpace(name)
+	switch {
+	case name == "":
+		return errors.New(lang.L("Type a name."))
+	case strings.ContainsAny(name, `/\`):
+		return errors.New(lang.L("A name can't contain / or \\."))
+	case name == "." || name == "..":
+		return errors.New(lang.L("Choose another name."))
+	}
+	return nil
+}
+
+// change makes a change to the files with act, then lists the folder again,
+// with the item named selectName selected. If act fails, the status says so,
+// with failed.
+func (p *pane) change(act func() error, failed, selectName string) {
+	dir := p.dir
+	go func() {
+		err := act()
+		do(func() {
+			if dir != p.dir {
+				return
+			}
+			status := ""
+			if err != nil {
+				status = describe(failed, err)
+			}
+			p.loadSaying(dir, selectName, status)
+		})
+	}()
+}
+
+// fileList is a list that opens the item selected on Return or Enter.
+type fileList struct {
+	widget.List
+	onEnter func()
+}
+
+func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter func()) *fileList {
+	l := &fileList{onEnter: onEnter}
+	l.Length, l.CreateItem, l.UpdateItem = length, create, update
+	l.ExtendBaseWidget(l)
+	return l
+}
+
+func (l *fileList) TypedKey(e *fyne.KeyEvent) {
+	if e.Name == fyne.KeyReturn || e.Name == fyne.KeyEnter {
+		l.onEnter()
+		return
+	}
+	l.List.TypedKey(e)
+}
+
+// windowOf returns the window o shows in.
+func windowOf(o fyne.CanvasObject) fyne.Window {
+	c := fyne.CurrentApp().Driver().CanvasForObject(o)
+	for _, w := range fyne.CurrentApp().Driver().AllWindows() {
+		if w.Canvas() == c {
+			return w
+		}
+	}
+	return nil
+}

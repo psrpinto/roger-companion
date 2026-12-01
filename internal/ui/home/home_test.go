@@ -5,6 +5,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -12,14 +13,20 @@ import (
 	"github.com/psrpinto/roger-companion/internal/mpc"
 )
 
-// fakeView is a tool's view, which counts the times it was told it shows.
+// fakeView is a tool's view, which counts the times it was told it shows,
+// and the files dropped on it.
 type fakeView struct {
 	*widget.Label
-	shown int
+	shown   int
+	dropped int
 }
 
 func (v *fakeView) Shown() {
 	v.shown++
+}
+
+func (v *fakeView) Dropped(uris []fyne.URI) {
+	v.dropped += len(uris)
 }
 
 func TestOpen(t *testing.T) {
@@ -67,6 +74,32 @@ func TestOpen(t *testing.T) {
 	h.Open(0)
 	if len(made) != 2 || !shows(view, made[1], toolGuide) {
 		t.Fatalf("%d views made, want 2, the last shown", len(made))
+	}
+}
+
+func TestDropped(t *testing.T) {
+	test.NewTempApp(t)
+	var view *fakeView
+	tools := []Tool{{Name: "Files", Icon: theme.FolderIcon(), New: func(*mpc.Client) fyne.CanvasObject {
+		view = &fakeView{Label: widget.NewLabel("view")}
+		return view
+	}}}
+	h := New(tools, widget.NewLabel(""), widget.NewLabel(""), func(int) {})
+	uris := []fyne.URI{storage.NewFileURI("/tmp/Kick.wav")}
+
+	h.SetClient(&mpc.Client{})
+	h.Open(0)
+	h.Dropped(uris)
+	if view.dropped != 1 {
+		t.Fatalf("the open tool got %d files, want 1", view.dropped)
+	}
+	// Not while the guide covers it, or once it's closed.
+	h.SetClient(nil)
+	h.Dropped(uris)
+	h.Close()
+	h.Dropped(uris)
+	if view.dropped != 1 {
+		t.Fatalf("the tool got %d files, want only the first", view.dropped)
 	}
 }
 

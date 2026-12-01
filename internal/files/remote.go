@@ -1,0 +1,119 @@
+package files
+
+import (
+	"io"
+	"io/fs"
+	"os"
+	"path"
+	"time"
+
+	"github.com/pkg/sftp"
+)
+
+// home is the folder the MPC's files start in: its internal storage, where
+// projects, samples and plugins go.
+const home = "/sdcard"
+
+// remote is an MPC's files, over SFTP.
+type remote struct {
+	c *sftp.Client
+}
+
+// Remote returns the files of the MPC c is a session on. They start in its
+// internal storage.
+func Remote(c *sftp.Client) FS {
+	return remote{c}
+}
+
+func (r remote) Home() (string, error) {
+	if e, err := r.Stat(home); err == nil && e.Dir() {
+		return home, nil
+	}
+	// Somewhere other than an MPC, such as a test server.
+	if wd, err := r.c.Getwd(); err == nil {
+		return wd, nil
+	}
+	return "/", nil
+}
+
+func (r remote) ReadDir(dir string) ([]Entry, error) {
+	list, err := r.c.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]Entry, 0, len(list))
+	for _, info := range list {
+		entries = append(entries, r.entry(path.Join(dir, info.Name()), info))
+	}
+	return entries, nil
+}
+
+// entry describes the file at name, whose own info is info.
+func (r remote) entry(name string, info fs.FileInfo) Entry {
+	e := Entry{Name: info.Name(), Mode: info.Mode(), Size: info.Size(), Modified: info.ModTime()}
+	if info.Mode()&fs.ModeSymlink != 0 {
+		e.Link = true
+		if target, err := r.c.Stat(name); err == nil {
+			e.Mode, e.Size, e.Modified = target.Mode(), target.Size(), target.ModTime()
+		}
+	}
+	return e
+}
+
+func (r remote) Stat(name string) (Entry, error) {
+	info, err := r.c.Lstat(name)
+	if err != nil {
+		return Entry{}, err
+	}
+	e := r.entry(name, info)
+	// The server names the root ".", or after the path given.
+	e.Name = path.Base(name)
+	return e, nil
+}
+
+func (r remote) Open(name string) (io.ReadCloser, error) {
+	return r.c.Open(name)
+}
+
+func (r remote) Create(name string) (io.WriteCloser, error) {
+	return r.c.Create(name)
+}
+
+func (r remote) Mkdir(name string) error {
+	// The MPC's SFTP server doesn't say why a folder couldn't be made.
+	if _, err := r.c.Lstat(name); err == nil {
+		return &os.PathError{Op: "mkdir", Path: name, Err: fs.ErrExist}
+	}
+	return r.c.Mkdir(name)
+}
+
+func (r remote) Rename(from, to string) error {
+	if _, err := r.c.Lstat(to); err == nil {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: fs.ErrExist}
+	}
+	return r.c.Rename(from, to)
+}
+
+func (r remote) RemoveAll(name string) error {
+	return r.c.RemoveAll(name)
+}
+
+func (r remote) Chtimes(name string, modified time.Time) error {
+	return r.c.Chtimes(name, modified, modified)
+}
+
+func (remote) Join(dir, name string) string {
+	return path.Join(dir, name)
+}
+
+func (remote) Parent(name string) string {
+	return path.Dir(name)
+}
+
+func (remote) Base(name string) string {
+	return path.Base(name)
+}
+
+func (remote) Clean(p string) (string, bool) {
+	return path.Clean(p), path.IsAbs(p)
+}

@@ -40,6 +40,11 @@ type shower interface {
 	Shown()
 }
 
+// dropper is a tool's view that takes files dropped on the window.
+type dropper interface {
+	Dropped([]fyne.URI)
+}
+
 // Home is the menu of the tools, and the tool it opened.
 type Home struct {
 	tools []Tool
@@ -167,6 +172,17 @@ func (h *Home) Shown() {
 	}
 	if s, ok := h.views[h.open].(shower); ok {
 		s.Shown()
+	}
+}
+
+// Dropped gives uris, dropped on the window, to the open tool's view, if it
+// takes them and the app is connected.
+func (h *Home) Dropped(uris []fyne.URI) {
+	if h.open < 0 || h.client == nil {
+		return
+	}
+	if d, ok := h.views[h.open].(dropper); ok {
+		d.Dropped(uris)
 	}
 }
 

@@ -11,6 +11,10 @@ passwd -d root
 mkdir -p /etc/ssh/sshd_config.d /data/ssh/sshd_config.d
 touch /data/ssh/authorized_keys
 chmod 600 /data/ssh/authorized_keys
+# The internal storage, where projects, samples and plugins go. The MPC
+# mounts it at both paths.
+mkdir -p /media/az01-internal-sd/Synths
+ln -s /media/az01-internal-sd /sdcard
 EOF
 COPY sshd_config /etc/ssh/sshd_config
 COPY 00-user.conf 10-az0x.conf /etc/ssh/sshd_config.d/

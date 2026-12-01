@@ -1,0 +1,366 @@
+package files
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/storage"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/files"
+)
+
+// rooted is this computer's files, starting in home.
+type rooted struct {
+	files.FS
+	home string
+}
+
+func (r rooted) Home() (string, error) {
+	return r.home, nil
+}
+
+// harness shows a view of two folders: local, as this device's files, and
+// remote, as the MPC's.
+type harness struct {
+	t  *testing.T
+	ui chan func()
+	// done is closed once the test ends.
+	done          chan struct{}
+	w             fyne.Window
+	v             *view
+	local, remote string
+}
+
+// current is the harness of the test running, which runs the updates.
+var current atomic.Pointer[harness]
+
+// TestMain sends the updates to the test running. A test's own goroutines
+// may outlive it, so do is set once, for all of them.
+func TestMain(m *testing.M) {
+	do = func(f func()) {
+		if h := current.Load(); h != nil {
+			select {
+			case h.ui <- f:
+			case <-h.done:
+			}
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func newHarness(t *testing.T) *harness {
+	test.NewTempApp(t)
+	h := &harness{t: t, ui: make(chan func(), 64), done: make(chan struct{}), local: t.TempDir(), remote: t.TempDir()}
+	current.Store(h)
+	t.Cleanup(func() {
+		current.CompareAndSwap(h, nil)
+		close(h.done)
+	})
+	h.v = &view{body: container.NewStack()}
+	h.v.ExtendBaseWidget(h.v)
+	h.w = test.NewTempWindow(t, h.v)
+	h.w.Resize(fyne.NewSize(1000, 600))
+	return h
+}
+
+// show shows the panes, once their folders are listed.
+func (h *harness) show() {
+	h.v.show(rooted{files.Local(), h.local}, rooted{files.Local(), h.remote})
+	h.until(func() bool { return h.v.local.dir != "" && h.v.remote.dir != "" })
+}
+
+// until runs updates on the UI goroutine until cond is true.
+func (h *harness) until(cond func() bool) {
+	h.t.Helper()
+	deadline := time.After(2 * time.Second)
+	for !cond() {
+		select {
+		case f := <-h.ui:
+			f()
+		case <-deadline:
+			h.t.Fatal("timed out")
+		}
+	}
+}
+
+// idle runs updates until the copies are done.
+func (h *harness) idle() {
+	h.t.Helper()
+	h.until(func() bool { return h.v.queue.cancel == nil && len(h.v.queue.waiting) == 0 })
+}
+
+func write(t *testing.T, dir, name, content string) {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, dir, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func names(p *pane) []string {
+	var names []string
+	for _, e := range p.entries {
+		names = append(names, e.Name)
+	}
+	return names
+}
+
+// selectName selects the item named name in p.
+func selectName(t *testing.T, p *pane, name string) {
+	t.Helper()
+	i := slices.Index(names(p), name)
+	if i < 0 {
+		t.Fatalf("%s isn't listed in %v", name, names(p))
+	}
+	p.list.Select(i)
+}
+
+// overlayButton returns the button labelled text in the dialog shown.
+func (h *harness) overlayButton(text string) *widget.Button {
+	h.t.Helper()
+	top := h.w.Canvas().Overlays().Top()
+	if top == nil {
+		h.t.Fatal("no dialog shown")
+	}
+	b := find(top, func(b *widget.Button) bool { return b.Text == text })
+	if b == nil {
+		h.t.Fatalf("no %q button in the dialog", text)
+	}
+	return b
+}
+
+// find returns the first object of type T in o for which match is true.
+func find[T fyne.CanvasObject](o fyne.CanvasObject, match func(T) bool) T {
+	var zero T
+	if t, ok := o.(T); ok && match(t) {
+		return t
+	}
+	var children []fyne.CanvasObject
+	switch o := o.(type) {
+	case *fyne.Container:
+		children = o.Objects
+	case fyne.Widget:
+		children = test.WidgetRenderer(o).Objects()
+	}
+	for _, c := range children {
+		if found := find(c, match); any(found) != any(zero) {
+			return found
+		}
+	}
+	return zero
+}
+
+func TestListing(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "b.wav", "b")
+	write(t, h.local, "A.wav", "a")
+	write(t, h.local, ".hidden", "")
+	write(t, h.local, "Project/Kit.xpj", "kit")
+	h.show()
+
+	if got, want := names(h.v.local), []string{"Project", "A.wav", "b.wav"}; !slices.Equal(got, want) {
+		t.Errorf("listed %v, want %v", got, want)
+	}
+	if h.v.local.copy.Disabled() == false {
+		t.Error("Copy enabled with nothing selected")
+	}
+
+	// Opening a folder lists it; Up goes back, with the folder selected.
+	selectName(t, h.v.local, "Project")
+	h.v.local.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	h.until(func() bool { return h.v.local.dir == filepath.Join(h.local, "Project") })
+	if got := names(h.v.local); !slices.Equal(got, []string{"Kit.xpj"}) {
+		t.Errorf("listed %v in Project", got)
+	}
+	test.Tap(h.v.local.up)
+	h.until(func() bool { return h.v.local.dir == h.local })
+	if e, ok := h.v.local.selection(); !ok || e.Name != "Project" {
+		t.Errorf("selected %v after Up, want Project", e.Name)
+	}
+}
+
+func TestOpenFails(t *testing.T) {
+	h := newHarness(t)
+	h.show()
+	missing := filepath.Join(h.local, "Missing")
+	test.Type(h.v.local.path, "")
+	h.v.local.path.SetText(missing)
+	h.v.local.path.OnSubmitted(missing)
+	h.until(func() bool { return h.v.local.status.Visible() })
+	want := lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": missing}) + " " + lang.L("It isn't there any more.")
+	if h.v.local.status.Text != want || h.v.local.dir != h.local || h.v.local.path.Text != h.local {
+		t.Errorf("status %q in %s, want %q in %s", h.v.local.status.Text, h.v.local.dir, want, h.local)
+	}
+
+	h.v.local.path.OnSubmitted("relative")
+	if h.v.local.status.Text != lang.L("Type a full path, starting from the top folder.") {
+		t.Errorf("status %q for a relative path", h.v.local.status.Text)
+	}
+}
+
+func TestCopy(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Project/Kit.xpj", "kit")
+	write(t, h.remote, "Song.wav", "song")
+	h.show()
+
+	// Upload a folder: the MPC's pane lists it, selected.
+	selectName(t, h.v.local, "Project")
+	test.Tap(h.v.local.copy)
+	h.idle()
+	h.until(func() bool { e, ok := h.v.remote.selection(); return ok && e.Name == "Project" })
+	if got := read(t, h.remote, "Project/Kit.xpj"); got != "kit" {
+		t.Errorf("Kit.xpj = %q", got)
+	}
+
+	// Download a file.
+	selectName(t, h.v.remote, "Song.wav")
+	test.Tap(h.v.remote.copy)
+	h.idle()
+	h.until(func() bool { return slices.Contains(names(h.v.local), "Song.wav") })
+}
+
+func TestCopyReplaces(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Kit.xpj", "new")
+	write(t, h.remote, "Kit.xpj", "old")
+	h.show()
+
+	selectName(t, h.v.local, "Kit.xpj")
+	test.Tap(h.v.local.copy)
+	h.until(func() bool { return h.w.Canvas().Overlays().Top() != nil })
+	test.Tap(h.overlayButton(lang.L("Replace")))
+	h.idle()
+	if got := read(t, h.remote, "Kit.xpj"); got != "new" {
+		t.Errorf("Kit.xpj = %q, want it replaced", got)
+	}
+}
+
+func TestCopyFails(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Kit.xpj", "kit")
+	h.show()
+	selectName(t, h.v.local, "Kit.xpj")
+	// The MPC's folder is gone by the time the copy starts.
+	if err := os.RemoveAll(h.remote); err != nil {
+		t.Fatal(err)
+	}
+	test.Tap(h.v.local.copy)
+	h.idle()
+	h.until(func() bool { return h.v.queue.failed.Visible() })
+	want := lang.L("Couldn't copy {{.Name}} to {{.Place}}.", map[string]any{"Name": "Kit.xpj", "Place": lang.L("the MPC")}) + " " + lang.L("It isn't there any more.")
+	if h.v.queue.problem.Text != want {
+		t.Errorf("problem %q, want %q", h.v.queue.problem.Text, want)
+	}
+}
+
+func TestDropped(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Kick.wav", "kick")
+	h.show()
+	h.v.Dropped([]fyne.URI{storage.NewFileURI(filepath.Join(h.local, "Kick.wav"))})
+	h.idle()
+	h.until(func() bool { return slices.Contains(names(h.v.remote), "Kick.wav") })
+}
+
+func TestChanges(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kit.xpj", "kit")
+	h.show()
+	p := h.v.remote
+
+	// New folder: it's listed, selected.
+	test.Tap(p.newFolder)
+	entry := find(h.w.Canvas().Overlays().Top(), func(*widget.Entry) bool { return true })
+	entry.SetText("Samples")
+	test.Tap(h.overlayButton(lang.L("Create")))
+	h.until(func() bool { e, ok := p.selection(); return ok && e.Name == "Samples" })
+
+	// Rename.
+	selectName(t, p, "Kit.xpj")
+	test.Tap(p.rename)
+	entry = find(h.w.Canvas().Overlays().Top(), func(*widget.Entry) bool { return true })
+	if entry.Text != "Kit.xpj" {
+		t.Errorf("rename starts with %q", entry.Text)
+	}
+	entry.SetText("Drums.xpj")
+	test.Tap(h.overlayButton(lang.L("Rename")))
+	h.until(func() bool { e, ok := p.selection(); return ok && e.Name == "Drums.xpj" })
+
+	// Renaming onto something that exists says so.
+	test.Tap(p.rename)
+	find(h.w.Canvas().Overlays().Top(), func(*widget.Entry) bool { return true }).SetText("Samples")
+	test.Tap(h.overlayButton(lang.L("Rename")))
+	h.until(func() bool { return p.status.Visible() })
+	want := lang.L("Couldn't rename {{.Name}}.", map[string]any{"Name": "Drums.xpj"}) + " " + lang.L("Something with that name is already there.")
+	if p.status.Text != want {
+		t.Errorf("status %q, want %q", p.status.Text, want)
+	}
+
+	// Delete, once confirmed.
+	selectName(t, p, "Samples")
+	test.Tap(p.remove)
+	test.Tap(h.overlayButton(lang.L("Delete")))
+	h.until(func() bool { return !slices.Contains(names(p), "Samples") })
+	if _, err := os.Stat(filepath.Join(h.remote, "Samples")); !os.IsNotExist(err) {
+		t.Errorf("Samples is still there: %v", err)
+	}
+}
+
+func TestRowOpensOnSecondTap(t *testing.T) {
+	test.NewTempApp(t)
+	var chosen, opened int
+	r := newRow(func(widget.ListItemID) { chosen++ }, func(widget.ListItemID) { opened++ })
+	r.set(0, files.Entry{Name: "Project", Mode: os.ModeDir})
+	test.Tap(r)
+	if chosen != 1 || opened != 0 {
+		t.Fatalf("one tap chose %d times and opened %d times", chosen, opened)
+	}
+	test.Tap(r)
+	if chosen != 2 || opened != 1 {
+		t.Fatalf("a second tap chose %d times and opened %d times", chosen, opened)
+	}
+	// Showing another item starts over.
+	r.set(1, files.Entry{Name: "Kit.xpj"})
+	test.Tap(r)
+	if opened != 1 {
+		t.Fatal("a tap on another item opened it")
+	}
+}
+
+func TestValidName(t *testing.T) {
+	for name, valid := range map[string]bool{"Kit.xpj": true, " ": false, "a/b": false, `a\b`: false, "..": false} {
+		if got := validName(name) == nil; got != valid {
+			t.Errorf("validName(%q) valid = %v, want %v", name, got, valid)
+		}
+	}
+}
+
+func TestFormatSize(t *testing.T) {
+	for n, want := range map[int64]string{1: "1 byte", 999: "999 bytes", 1000: "1.0 KB", 12_345: "12 KB", 999_600: "1.0 MB", 4_200_000_000: "4.2 GB"} {
+		if got := formatSize(n); got != want {
+			t.Errorf("formatSize(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

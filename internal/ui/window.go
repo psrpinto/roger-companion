@@ -19,6 +19,7 @@ import (
 	"github.com/psrpinto/roger-companion/internal/mpc"
 	"github.com/psrpinto/roger-companion/internal/permission"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
+	"github.com/psrpinto/roger-companion/internal/ui/files"
 	"github.com/psrpinto/roger-companion/internal/ui/home"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
@@ -103,8 +104,13 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 			w.home.SetClient(client)
 		}
 	})
-	w.tools = []home.Tool{{Name: lang.L("Shell"), Icon: shell.Icon(), Color: apptheme.ColorNameBlue, New: shell.New}}
+	w.tools = []home.Tool{
+		{Name: lang.L("Shell"), Icon: shell.Icon(), Color: apptheme.ColorNameBlue, New: shell.New},
+		{Name: lang.L("Files"), Icon: files.Icon(), Color: apptheme.ColorNameYellow, New: files.New},
+	}
 	w.home = home.New(w.tools, w.devices.Guide(), w.devices.Guide(), w.showTool)
+	// Files dropped on the window go to the tool open, if it takes them.
+	w.SetOnDropped(func(_ fyne.Position, uris []fyne.URI) { w.home.Dropped(uris) })
 	var permissionsView fyne.CanvasObject
 	if permission.LocalNetworkNeeded {
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)

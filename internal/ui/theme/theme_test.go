@@ -3,14 +3,17 @@ package theme
 import (
 	"image/color"
 	"math"
+	"slices"
 	"testing"
 
 	"fyne.io/fyne/v2"
 	fynetheme "fyne.io/fyne/v2/theme"
 )
 
-var colorNames = []fyne.ThemeColorName{
-	ColorNameBlue,
+// toolColors are the tools' colours.
+var toolColors = []fyne.ThemeColorName{ColorNameBlue, ColorNameYellow}
+
+var colorNames = append(slices.Clone(toolColors),
 	fynetheme.ColorNameBackground,
 	fynetheme.ColorNameButton,
 	fynetheme.ColorNameDisabledButton,
@@ -41,7 +44,7 @@ var colorNames = []fyne.ThemeColorName{
 	fynetheme.ColorNameShadow,
 	fynetheme.ColorNameSuccess,
 	fynetheme.ColorNameWarning,
-}
+)
 
 var palettes = map[string]map[fyne.ThemeColorName]color.Color{"dark": dark, "light": light}
 
@@ -76,8 +79,10 @@ func TestTextContrast(t *testing.T) {
 		{fynetheme.ColorNameHyperlink, fynetheme.ColorNameBackground},
 		{fynetheme.ColorNameSuccess, fynetheme.ColorNameBackground},
 		{fynetheme.ColorNameSuccess, fynetheme.ColorNameInputBackground},
-		// A tool's name in the top bar.
-		{ColorNameBlue, fynetheme.ColorNameBackground},
+	}
+	// A tool's name in the top bar.
+	for _, c := range toolColors {
+		pairs = append(pairs, struct{ text, background fyne.ThemeColorName }{c, fynetheme.ColorNameBackground})
 	}
 	for variant, palette := range palettes {
 		for _, p := range pairs {
@@ -95,8 +100,10 @@ func TestIconContrast(t *testing.T) {
 	for variant, palette := range palettes {
 		background := palette[fynetheme.ColorNameBackground]
 		for _, b := range []color.Color{background, over(background, palette[fynetheme.ColorNameHover])} {
-			if ratio := contrast(palette[ColorNameBlue], b); ratio < 3 {
-				t.Errorf("%s: %s has contrast %.2f, want at least 3", variant, ColorNameBlue, ratio)
+			for _, c := range toolColors {
+				if ratio := contrast(palette[c], b); ratio < 3 {
+					t.Errorf("%s: %s has contrast %.2f, want at least 3", variant, c, ratio)
+				}
 			}
 		}
 	}
