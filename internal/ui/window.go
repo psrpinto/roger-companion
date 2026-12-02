@@ -18,8 +18,8 @@ import (
 	"github.com/psrpinto/roger-companion/internal/changelog"
 	"github.com/psrpinto/roger-companion/internal/mpc"
 	"github.com/psrpinto/roger-companion/internal/permission"
+	"github.com/psrpinto/roger-companion/internal/ui/browser"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
-	"github.com/psrpinto/roger-companion/internal/ui/files"
 	"github.com/psrpinto/roger-companion/internal/ui/home"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
@@ -105,8 +105,8 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 		}
 	})
 	w.tools = []home.Tool{
+		{Name: lang.L("Browser"), Icon: browser.Icon(), Color: apptheme.ColorNameYellow, New: browser.New},
 		{Name: lang.L("Shell"), Icon: shell.Icon(), Color: apptheme.ColorNameBlue, New: shell.New},
-		{Name: lang.L("Files"), Icon: files.Icon(), Color: apptheme.ColorNameYellow, New: files.New},
 	}
 	w.home = home.New(w.tools, w.devices.Guide(), w.devices.Guide(), w.showTool)
 	// Files dropped on the window go to the tool open, if it takes them.
@@ -116,7 +116,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)
 		permissionsView = w.permissions.View()
 	}
-	w.settings = settings.NewView(a, updates, files.Settings(a), permissionsView)
+	w.settings = settings.NewView(a, updates, browser.Settings(a), permissionsView)
 	w.body = container.NewStack()
 
 	minSize := canvas.NewRectangle(color.Transparent)

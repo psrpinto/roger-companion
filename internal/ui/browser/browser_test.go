@@ -1,4 +1,4 @@
-package files
+package browser
 
 import (
 	"os"
@@ -414,7 +414,7 @@ func TestPlaces(t *testing.T) {
 	// A path outside the places isn't shown.
 	p.path.OnSubmitted(h.local)
 	h.until(func() bool { return p.status.Visible() })
-	if p.dir != h.drive || p.status.Text != lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Files.") {
+	if p.dir != h.drive || p.status.Text != lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Browser.") {
 		t.Errorf("in %s, status %q", p.dir, p.status.Text)
 	}
 }

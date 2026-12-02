@@ -80,7 +80,7 @@ func TestOpen(t *testing.T) {
 func TestDropped(t *testing.T) {
 	test.NewTempApp(t)
 	var view *fakeView
-	tools := []Tool{{Name: "Files", Icon: theme.FolderIcon(), New: func(*mpc.Client) fyne.CanvasObject {
+	tools := []Tool{{Name: "Browser", Icon: theme.FolderIcon(), New: func(*mpc.Client) fyne.CanvasObject {
 		view = &fakeView{Label: widget.NewLabel("view")}
 		return view
 	}}}

@@ -15,12 +15,12 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// NewView returns the Settings view. files is the Files section, and
+// NewView returns the Settings view. browser is the Browser section, and
 // permissions the Permissions section, or nil on systems that ask for none.
-func NewView(a fyne.App, updates *Updates, files, permissions fyne.CanvasObject) fyne.CanvasObject {
+func NewView(a fyne.App, updates *Updates, browser, permissions fyne.CanvasObject) fyne.CanvasObject {
 	sections := []section{
 		{lang.L("Updates"), theme.DownloadIcon(), updates.View()},
-		{lang.L("Files"), theme.FolderIcon(), files},
+		{lang.L("Browser"), theme.FolderIcon(), browser},
 	}
 	if permissions != nil {
 		sections = append(sections, section{lang.L("Permissions"), theme.VisibilityIcon(), permissions})

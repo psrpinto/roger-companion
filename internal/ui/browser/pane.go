@@ -1,4 +1,4 @@
-package files
+package browser
 
 import (
 	"cmp"
@@ -158,7 +158,7 @@ func (p *pane) load(dir, selectName string) {
 func (p *pane) loadSaying(dir, selectName, status string) {
 	if !p.within(dir) {
 		p.path.SetText(p.dir)
-		p.showStatus(lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Files."))
+		p.showStatus(lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Browser."))
 		return
 	}
 	p.loads++

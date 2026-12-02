@@ -1,7 +1,7 @@
-// Package files is a file manager for the active MPC: this device's files
+// Package browser is a file manager for the active MPC: this device's files
 // and the MPC's side by side, as in WinSCP's Commander, to copy between them,
 // and to rename and delete files on either.
-package files
+package browser
 
 import (
 	"fyne.io/fyne/v2"
@@ -19,7 +19,7 @@ import (
 // do runs f on the UI goroutine. Tests replace it.
 var do = fyne.Do
 
-// Icon is the file manager's icon.
+// Icon is the Browser's icon.
 func Icon() fyne.Resource {
 	return theme.FolderIcon()
 }
