@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
+	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 )
 
 // pane shows a folder of this device or of the MPC, and copies, renames and
@@ -29,6 +30,10 @@ type pane struct {
 	// places returns the places the pane offers, and keeps to, or is nil
 	// for a pane that goes anywhere. It's called off the UI goroutine.
 	places func() []place
+	// access, if set, is told how each listing went, and returns what to
+	// say if the system didn't let the app list the folder: how to allow
+	// it in the system's settings. It's called off the UI goroutine.
+	access func(dir string, err error) string
 	// The rest is only used on the UI goroutine.
 	// hidden says whether files whose names start with a dot show.
 	hidden bool
@@ -44,10 +49,13 @@ type pane struct {
 	// loads counts the listings started, so only the last one shows.
 	loads int
 
-	content                                      fyne.CanvasObject
-	list                                         *fileList
-	path                                         *widget.Entry
-	status                                       *widget.Label
+	content fyne.CanvasObject
+	list    *fileList
+	path    *widget.Entry
+	status  *widget.Label
+	// openSettings opens the system's settings, under the status, when it
+	// says the system refused.
+	openSettings                                 *widget.Button
 	up, refresh, copy, newFolder, rename, remove *widget.Button
 	// placeMenu chooses a place, if the pane has places.
 	placeMenu *widget.Select
@@ -110,6 +118,10 @@ func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource,
 	p.status.Wrapping = fyne.TextWrapWord
 	p.status.Importance = widget.DangerImportance
 	p.status.Hide()
+	p.openSettings = widget.NewButton(lang.L("Open System Settings"), func() {
+		permissions.OpenFolderSettings(fyne.CurrentApp())
+	})
+	p.openSettings.Hide()
 
 	var heading fyne.CanvasObject = widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	if places != nil {
@@ -119,7 +131,7 @@ func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource,
 	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.path)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
 	actions := container.NewHBox(p.copy, layout.NewSpacer(), p.rename, p.remove)
-	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, p.list)
+	p.content = container.NewBorder(top, container.NewVBox(p.status, container.NewHBox(p.openSettings), actions), nil, nil, p.list)
 	p.updateActions()
 	return p
 }
@@ -165,8 +177,18 @@ func (p *pane) loadSaying(dir, selectName, status string) {
 	load := p.loads
 	go func() {
 		entries, err := p.fs.ReadDir(dir)
+		refused := ""
+		if p.access != nil {
+			refused = p.access(dir, err)
+		}
 		do(func() {
 			if load != p.loads {
+				return
+			}
+			if refused != "" {
+				p.path.SetText(p.dir)
+				p.showStatus(lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": dir}) + " " + refused)
+				p.openSettings.Show()
 				return
 			}
 			if err != nil {
@@ -272,10 +294,12 @@ func (p *pane) updateActions() {
 func (p *pane) showStatus(text string) {
 	p.status.SetText(text)
 	p.status.Show()
+	p.openSettings.Hide()
 }
 
 func (p *pane) hideStatus() {
 	p.status.Hide()
+	p.openSettings.Hide()
 }
 
 // askNewFolder asks for a name, and creates a folder with it.

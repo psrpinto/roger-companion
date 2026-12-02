@@ -233,6 +233,48 @@ func TestOpenFails(t *testing.T) {
 	}
 }
 
+func TestOpenRefused(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Documents/kit.xpj", "kit")
+	h.show()
+	documents := filepath.Join(h.local, "Documents")
+	var refuse atomic.Bool
+	refuse.Store(true)
+	h.v.local.access = func(dir string, _ error) string {
+		if dir == documents && refuse.Load() {
+			return "Allow it in System Settings."
+		}
+		return ""
+	}
+
+	selectName(t, h.v.local, "Documents")
+	h.v.local.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	h.until(func() bool { return h.v.local.status.Visible() })
+	want := lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": documents}) + " Allow it in System Settings."
+	if h.v.local.status.Text != want || h.v.local.dir != h.local {
+		t.Errorf("status %q in %s, want %q in %s", h.v.local.status.Text, h.v.local.dir, want, h.local)
+	}
+	if !h.v.local.openSettings.Visible() {
+		t.Error("Open System Settings is hidden")
+	}
+
+	// Once allowed, the folder opens.
+	refuse.Store(false)
+	h.v.local.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	h.until(func() bool { return h.v.local.dir == documents })
+	if h.v.local.status.Visible() || h.v.local.openSettings.Visible() {
+		t.Error("the refusal still shows once the folder opened")
+	}
+
+	// Other failures don't offer System Settings.
+	missing := filepath.Join(h.local, "Missing")
+	h.v.local.path.OnSubmitted(missing)
+	h.until(func() bool { return h.v.local.status.Visible() })
+	if h.v.local.openSettings.Visible() {
+		t.Error("Open System Settings shown for a missing folder")
+	}
+}
+
 func TestCopy(t *testing.T) {
 	h := newHarness(t)
 	write(t, h.local, "Project/Kit.xpj", "kit")

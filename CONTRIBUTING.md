@@ -45,14 +45,15 @@ To test other cases:
 
 ### Testing permissions
 
-macOS never asks apps started from Terminal for local network access, and asks GoLand rather than the app when you run it from there. To test asking for it, package the app and open it from `/Applications`:
+macOS never asks apps started from Terminal for local network access or for folders such as Documents, and asks GoLand rather than the app when you run it from there. To test asking for them, package the app and open it from `/Applications`:
 
 1. `mise run dev:open-packaged` packages the arm64 app, replaces `/Applications/Roger.app` with it and opens it.
 2. The first launch explains why the app needs access. Click **Continue**, and macOS asks for it.
+3. In the Browser, open Desktop, Documents or Downloads, a drive or a network volume, and macOS asks for that folder.
 
 The packaged app is a release build, so it may download the latest release and install it when you quit. Run `dev:open-packaged` again to get your build back.
 
-To start again, quit the app, run `mise run dev:reset-permissions`, and remove the app from System Settings › Privacy & Security › Local Network (select it, then click −).
+To start again, quit the app, run `mise run dev:reset-permissions` (it also resets macOS's folder answers), and remove the app from System Settings › Privacy & Security › Local Network (select it, then click −).
 
 ### Testing several devices
 

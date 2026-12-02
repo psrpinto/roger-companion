@@ -16,6 +16,7 @@ All notable changes to the app are documented here. The format follows [Keep a C
 - A shell on your MPC, the Shell tool. It keeps running while you're elsewhere in the app, until the app disconnects. Type `exit` to end it, and start a new one from the button below it.
 - A file manager, the Browser tool: this device's files and your MPC's side by side. Copy files and folders either way, or drop them on the window to copy them to the MPC. Create folders, and rename and delete files, on either side. On the MPC, it shows only its internal storage and the drives plugged into it, chosen from a menu; to see everything else, turn on system files in Settings › Browser. It goes through the same connection as everything else, so there's nothing more to turn on on the MPC.
 - On macOS, the app explains why it needs local network access before macOS asks for it, and how to turn it on in System Settings if it was refused. Settings › Permissions shows whether access is allowed.
+- On macOS, when you refuse the Browser access to a folder macOS protects (Desktop, Documents, Downloads, drives and network volumes), it says how to allow it, with a button that opens System Settings › Files and Folders. Settings › Permissions shows macOS's answer for each of these folders.
 
 ### Changed
 - On macOS, the app now says it needs macOS 13 or later.

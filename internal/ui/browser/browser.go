@@ -95,6 +95,7 @@ func (v *view) show(local, remote files.FS) {
 	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"), theme.DownloadIcon(),
 		func() []place { return v.placesOf(remote, systemFiles()) })
 	v.remote.hidden = systemFiles()
+	v.local.access = folderAccess
 	v.local.onCopy = func(path string) { v.copy(v.local, path, v.remote) }
 	v.remote.onCopy = func(path string) { v.copy(v.remote, path, v.local) }
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))

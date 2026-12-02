@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
-#MISE description="Forget that the app asked for local network access, so it explains and asks again when it next starts (macOS)"
+#MISE description="Forget the app's permission answers, so it explains and asks for local network access again, and macOS asks again for each folder (macOS)"
 #MISE skip_if="{{ os() != 'macos' }}"
 set -euo pipefail
 
-# Fyne's config root on macOS (fyne.io/fyne/v2/internal/app/config_darwin.go).
-prefs="$HOME/Library/Preferences/fyne/$APP_ID/preferences.json"
-
-if [[ ! -f "$prefs" ]]; then
-  echo "No preferences at $prefs; nothing to reset."
-  exit 0
-fi
-
-# A running app writes its own copy of the preferences back.
+# A running app writes its own copy of the preferences back, and keeps the
+# folder access macOS gave it.
 if pgrep -x "$APP_NAME" >/dev/null; then
   echo "error: $APP_NAME is running; quit it first" >&2
   exit 1
 fi
-tmp=$(mktemp)
-jq 'del(."permissions.localNetwork.requested")' "$prefs" >"$tmp"
-mv "$tmp" "$prefs"
-echo "Reset the local network request in $prefs."
-echo "macOS keeps its own answer: to reset it, remove $APP_NAME from System Settings › Privacy & Security › Local Network."
+
+# Fyne's config root on macOS (fyne.io/fyne/v2/internal/app/config_darwin.go).
+prefs="$HOME/Library/Preferences/fyne/$APP_ID/preferences.json"
+if [[ -f "$prefs" ]]; then
+  tmp=$(mktemp)
+  jq 'with_entries(select(.key == "permissions.localNetwork.requested" or (.key | startswith("permissions.folders.")) | not))' "$prefs" >"$tmp"
+  mv "$tmp" "$prefs"
+  echo "Reset the permission answers in $prefs."
+else
+  echo "No preferences at $prefs; nothing to reset there."
+fi
+
+# macOS's answers for the folders the Browser opens. tccutil fails when
+# LaunchServices doesn't know the app, e.g. before it was first opened.
+for service in SystemPolicyDesktopFolder SystemPolicyDocumentsFolder SystemPolicyDownloadsFolder SystemPolicyRemovableVolumes SystemPolicyNetworkVolumes; do
+  tccutil reset "$service" "$APP_ID" >/dev/null || echo "warning: couldn't reset $service for $APP_ID" >&2
+done
+echo "Reset macOS's folder answers for $APP_ID."
+echo "macOS keeps its local network answer: to reset it, remove $APP_NAME from System Settings › Privacy & Security › Local Network."

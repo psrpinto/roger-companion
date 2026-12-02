@@ -48,6 +48,20 @@ func TestStatusDoesNotCheckBeforeRequest(t *testing.T) {
 	}
 }
 
+func TestStatusDoesNotCheckUnaskedFolders(t *testing.T) {
+	a := test.NewTempApp(t)
+	s := NewStatus(context.Background(), a, func() {})
+	s.Refresh()
+	if len(s.folders) != len(permission.Folders) {
+		t.Fatalf("%d folders shown, want %d", len(s.folders), len(permission.Folders))
+	}
+	for i, state := range s.folders {
+		if got, want := state.Text, lang.L("Not asked yet"); got != want {
+			t.Errorf("%s: status = %q, want %q", permission.Folders[i], got, want)
+		}
+	}
+}
+
 func findButton(g *Gate, label string) *widget.Button {
 	for _, o := range test.LaidOutObjects(g.View()) {
 		if b, ok := o.(*widget.Button); ok && b.Text == label {
