@@ -65,10 +65,10 @@ type pane struct {
 }
 
 // newPane returns a pane of f's files, titled title, that names them where in
-// messages. Its copy button is labelled copyLabel, with copyIcon. If places
-// isn't nil, the pane offers the places it returns in a menu, and shows
-// nothing outside them.
-func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource, places func() []place) *pane {
+// messages. Its copy button is labelled copyLabel. left says the pane is on
+// the left, so the other pane is to its right. If places isn't nil, the pane
+// offers the places it returns in a menu, and shows nothing outside them.
+func newPane(f files.FS, title, where, copyLabel string, left bool, places func() []place) *pane {
 	p := &pane{fs: f, place: where, places: places, selected: -1}
 	p.ExtendBaseWidget(p)
 
@@ -104,6 +104,11 @@ func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource,
 		b.Importance = widget.LowImportance
 	}
 
+	// The copy button's arrow points at the other pane, where copies go.
+	copyIcon := theme.NavigateBackIcon()
+	if left {
+		copyIcon = theme.NavigateNextIcon()
+	}
 	p.copy = widget.NewButtonWithIcon(copyLabel, copyIcon, func() {
 		if e, ok := p.selection(); ok {
 			p.onCopy(p.fs.Join(p.dir, e.Name))
@@ -139,7 +144,15 @@ func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource,
 	}
 	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.path)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
-	actions := container.NewHBox(p.copy, layout.NewSpacer(), p.rename, p.remove)
+	// The panes mirror each other: the copy buttons are next to each
+	// other, between the panes, and the rest at the outer edges, so each
+	// pane's buttons stay apart from the other's.
+	edits := container.NewHBox(p.rename, p.remove)
+	actions := container.NewHBox(p.copy, layout.NewSpacer(), edits)
+	if left {
+		p.copy.IconPlacement = widget.ButtonIconTrailingText
+		actions = container.NewHBox(edits, layout.NewSpacer(), p.copy)
+	}
 	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, container.NewStack(p.list, p.refusal))
 	p.updateActions()
 	return p

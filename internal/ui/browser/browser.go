@@ -91,8 +91,8 @@ func (v *view) failed(client *mpc.Client) {
 // show shows local, this device's files, next to remote, the MPC's.
 func (v *view) show(local, remote files.FS) {
 	v.queue = newQueue()
-	v.local = newPane(local, lang.L("This device"), lang.L("this device"), lang.L("Copy to MPC"), theme.UploadIcon(), nil)
-	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"), theme.DownloadIcon(),
+	v.local = newPane(local, lang.L("This device"), lang.L("this device"), lang.L("Copy to MPC"), true, nil)
+	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"), false,
 		func() []place { return v.placesOf(remote, systemFiles()) })
 	v.remote.hidden = systemFiles()
 	v.local.access = folderAccess
