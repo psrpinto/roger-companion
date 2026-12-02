@@ -1,12 +1,25 @@
 #!/usr/bin/env bash
 #MISE description="Package the app (arm64), install it in /Applications and open it as a user would (macOS)"
 #MISE skip_if="{{ os() != 'macos' }}"
+#USAGE flag "-f --force" help="Quit the app first if it's running"
 set -euo pipefail
 
 # Replacing a running app's bundle would leave the old one running.
 if pgrep -x "$APP_NAME" >/dev/null; then
-  echo "error: $APP_NAME is running; quit it first" >&2
-  exit 1
+  if [[ "${usage_force:-}" != true ]]; then
+    echo "error: $APP_NAME is running; quit it first, or pass -f" >&2
+    exit 1
+  fi
+  # The app quits normally on SIGTERM, so wait for it to finish.
+  pkill -x "$APP_NAME"
+  for _ in {1..50}; do
+    pgrep -x "$APP_NAME" >/dev/null || break
+    sleep 0.1
+  done
+  if pgrep -x "$APP_NAME" >/dev/null; then
+    echo "error: $APP_NAME didn't quit" >&2
+    exit 1
+  fi
 fi
 mise run package:macos --arch arm64
 rm -rf "/Applications/$APP_NAME.app"

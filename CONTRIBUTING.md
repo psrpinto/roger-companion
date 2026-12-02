@@ -47,7 +47,7 @@ To test other cases:
 
 macOS never asks apps started from Terminal for local network access or for folders such as Documents, and asks GoLand rather than the app when you run it from there. To test asking for them, package the app and open it from `/Applications`:
 
-1. `mise run dev:open-packaged` packages the arm64 app, replaces `/Applications/Roger.app` with it and opens it.
+1. `mise run dev:open-packaged` packages the arm64 app, replaces `/Applications/Roger.app` with it and opens it. Pass `-f` to quit the app first if it's running.
 2. The first launch explains why the app needs access. Click **Continue**, and macOS asks for it.
 3. In the Browser, open Desktop, Documents or Downloads, a drive or a network volume, and macOS asks for that folder.
 
