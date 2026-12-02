@@ -29,10 +29,11 @@ type Status struct {
 // NewStatus returns the permissions' status. setUp shows the steps to allow
 // local network access. Checks stop when ctx is done.
 func NewStatus(ctx context.Context, a fyne.App, setUp func()) *Status {
-	s := &Status{ctx: ctx, app: a, state: widget.NewLabel(""), setUp: widget.NewButton(lang.L("Set up…"), setUp)}
+	s := &Status{ctx: ctx, app: a, state: widget.NewLabel(""), setUp: widget.NewButton(lang.L("Set up"), setUp)}
 	box := container.NewVBox(
 		heading(lang.L("Local network")),
-		container.New(layout.NewFormLayout(), key(lang.L("Status")), container.NewVBox(s.state, container.NewHBox(s.setUp))),
+		container.New(layout.NewFormLayout(), key(lang.L("Status")), s.state),
+		container.NewHBox(s.setUp),
 	)
 	s.view = box
 	if len(permission.Folders) > 0 {

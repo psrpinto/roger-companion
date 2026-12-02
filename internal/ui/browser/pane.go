@@ -53,9 +53,12 @@ type pane struct {
 	list    *fileList
 	path    *widget.Entry
 	status  *widget.Label
-	// openSettings opens the system's settings, under the status, when it
-	// says the system refused.
-	openSettings                                 *widget.Button
+	// refused says the system didn't let the app list dir. refusal then
+	// shows why, and how to allow it, in place of the list.
+	refused bool
+	refusal *fyne.Container
+	// refusalText says why the system refused, on the refusal.
+	refusalText                                  *widget.Label
 	up, refresh, copy, newFolder, rename, remove *widget.Button
 	// placeMenu chooses a place, if the pane has places.
 	placeMenu *widget.Select
@@ -118,10 +121,16 @@ func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource,
 	p.status.Wrapping = fyne.TextWrapWord
 	p.status.Importance = widget.DangerImportance
 	p.status.Hide()
-	p.openSettings = widget.NewButton(lang.L("Open System Settings"), func() {
+	p.refusalText = widget.NewLabel("")
+	p.refusalText.Wrapping = fyne.TextWrapWord
+	p.refusalText.Alignment = fyne.TextAlignCenter
+	openSettings := widget.NewButton(lang.L("Open System Settings"), func() {
 		permissions.OpenFolderSettings(fyne.CurrentApp())
 	})
-	p.openSettings.Hide()
+	margin := 4 * theme.Padding()
+	p.refusal = container.New(layout.NewCustomPaddedLayout(0, 0, margin, margin),
+		container.NewVBox(layout.NewSpacer(), p.refusalText, container.NewCenter(openSettings), layout.NewSpacer()))
+	p.refusal.Hide()
 
 	var heading fyne.CanvasObject = widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	if places != nil {
@@ -131,7 +140,7 @@ func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource,
 	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.path)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
 	actions := container.NewHBox(p.copy, layout.NewSpacer(), p.rename, p.remove)
-	p.content = container.NewBorder(top, container.NewVBox(p.status, container.NewHBox(p.openSettings), actions), nil, nil, p.list)
+	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, container.NewStack(p.list, p.refusal))
 	p.updateActions()
 	return p
 }
@@ -186,9 +195,7 @@ func (p *pane) loadSaying(dir, selectName, status string) {
 				return
 			}
 			if refused != "" {
-				p.path.SetText(p.dir)
-				p.showStatus(lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": dir}) + " " + refused)
-				p.openSettings.Show()
+				p.showRefusal(dir, refused)
 				return
 			}
 			if err != nil {
@@ -237,6 +244,9 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	moved := dir != p.dir
 	p.dir = dir
 	p.entries = entries
+	p.refused = false
+	p.refusal.Hide()
+	p.list.Show()
 	p.path.SetText(dir)
 	p.hideStatus()
 	p.list.UnselectAll()
@@ -249,6 +259,24 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 		p.list.Select(i)
 	}
 	p.syncPlace()
+	p.updateActions()
+}
+
+// showRefusal shows dir, which the system didn't let the app list, with why
+// in place of its files: text, which says how to allow it. Refresh tries
+// again.
+func (p *pane) showRefusal(dir, text string) {
+	p.dir = dir
+	p.entries = nil
+	p.refused = true
+	p.path.SetText(dir)
+	p.hideStatus()
+	p.list.UnselectAll()
+	p.selected = -1
+	p.list.Refresh()
+	p.list.Hide()
+	p.refusalText.SetText(text)
+	p.refusal.Show()
 	p.updateActions()
 }
 
@@ -278,7 +306,7 @@ func (p *pane) updateActions() {
 			b.Disable()
 		}
 	}
-	if p.dir == "" {
+	if p.dir == "" || p.refused {
 		p.newFolder.Disable()
 	} else {
 		p.newFolder.Enable()
@@ -294,12 +322,10 @@ func (p *pane) updateActions() {
 func (p *pane) showStatus(text string) {
 	p.status.SetText(text)
 	p.status.Show()
-	p.openSettings.Hide()
 }
 
 func (p *pane) hideStatus() {
 	p.status.Hide()
-	p.openSettings.Hide()
 }
 
 // askNewFolder asks for a name, and creates a folder with it.

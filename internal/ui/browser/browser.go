@@ -132,7 +132,7 @@ func (v *view) Dropped(uris []fyne.URI) {
 // copy copies the item at path in from to the folder to shows. If something
 // there has its name, it asks whether to replace it first.
 func (v *view) copy(from *pane, path string, to *pane) {
-	if to.dir == "" {
+	if to.dir == "" || to.refused {
 		return
 	}
 	j := job{from: from, path: path, to: to, dir: to.dir}

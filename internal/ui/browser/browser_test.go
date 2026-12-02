@@ -247,31 +247,27 @@ func TestOpenRefused(t *testing.T) {
 		return ""
 	}
 
+	// The folder opens, with why it's empty in place of its files.
 	selectName(t, h.v.local, "Documents")
 	h.v.local.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
-	h.until(func() bool { return h.v.local.status.Visible() })
-	want := lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": documents}) + " Allow it in System Settings."
-	if h.v.local.status.Text != want || h.v.local.dir != h.local {
-		t.Errorf("status %q in %s, want %q in %s", h.v.local.status.Text, h.v.local.dir, want, h.local)
+	h.until(func() bool { return h.v.local.refused })
+	p := h.v.local
+	if p.dir != documents || p.path.Text != documents || len(p.entries) != 0 {
+		t.Errorf("in %s with %v, want %s, empty", p.dir, names(p), documents)
 	}
-	if !h.v.local.openSettings.Visible() {
-		t.Error("Open System Settings is hidden")
+	if !p.refusal.Visible() || p.list.Visible() || p.refusalText.Text != "Allow it in System Settings." {
+		t.Errorf("refusal shown: %v, saying %q; list shown: %v", p.refusal.Visible(), p.refusalText.Text, p.list.Visible())
+	}
+	if !p.newFolder.Disabled() {
+		t.Error("New folder enabled in a folder the app can't list")
 	}
 
-	// Once allowed, the folder opens.
+	// Once allowed, Refresh lists it.
 	refuse.Store(false)
-	h.v.local.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
-	h.until(func() bool { return h.v.local.dir == documents })
-	if h.v.local.status.Visible() || h.v.local.openSettings.Visible() {
-		t.Error("the refusal still shows once the folder opened")
-	}
-
-	// Other failures don't offer System Settings.
-	missing := filepath.Join(h.local, "Missing")
-	h.v.local.path.OnSubmitted(missing)
-	h.until(func() bool { return h.v.local.status.Visible() })
-	if h.v.local.openSettings.Visible() {
-		t.Error("Open System Settings shown for a missing folder")
+	test.Tap(p.refresh)
+	h.until(func() bool { return !p.refused })
+	if got := names(p); !slices.Equal(got, []string{"kit.xpj"}) || !p.list.Visible() || p.refusal.Visible() {
+		t.Errorf("listed %v after Refresh; list shown: %v, refusal shown: %v", got, p.list.Visible(), p.refusal.Visible())
 	}
 }
 

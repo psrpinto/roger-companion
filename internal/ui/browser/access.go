@@ -30,6 +30,6 @@ func folderAccess(dir string, err error) string {
 	if err == nil {
 		return ""
 	}
-	return lang.L("macOS didn't allow the app to open this folder. To allow it, turn on {{.Setting}} under {{.App}} in System Settings › Privacy & Security › Files and Folders, then choose Quit & Reopen when macOS asks.",
+	return lang.L("macOS didn't allow the app to open this folder. To allow it, turn on {{.Setting}} under {{.App}} in System Settings › Privacy & Security › Files and Folders, then reopen the app when macOS asks.",
 		map[string]any{"Setting": permissions.FolderSetting(f), "App": a.Metadata().Name})
 }
