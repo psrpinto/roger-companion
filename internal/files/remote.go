@@ -10,9 +10,9 @@ import (
 	"github.com/pkg/sftp"
 )
 
-// home is the folder the MPC's files start in: its internal storage, where
-// projects, samples and plugins go.
-const home = "/sdcard"
+// InternalStorage is the MPC's internal storage, where projects, samples and
+// plugins go. The MPC mounts it at /media/az01-internal-sd too.
+const InternalStorage = "/sdcard"
 
 // remote is an MPC's files, over SFTP.
 type remote struct {
@@ -26,8 +26,8 @@ func Remote(c *sftp.Client) FS {
 }
 
 func (r remote) Home() (string, error) {
-	if e, err := r.Stat(home); err == nil && e.Dir() {
-		return home, nil
+	if e, err := r.Stat(InternalStorage); err == nil && e.Dir() {
+		return InternalStorage, nil
 	}
 	// Somewhere other than an MPC, such as a test server.
 	if wd, err := r.c.Getwd(); err == nil {

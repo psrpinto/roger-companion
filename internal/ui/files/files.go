@@ -33,12 +33,15 @@ type view struct {
 	// nil until the MPC's files are open.
 	local, remote *pane
 	queue         *queue
+	// placesOf returns the places of the MPC's files f, the whole system
+	// included if system is true. Tests replace it.
+	placesOf func(f files.FS, system bool) []place
 }
 
 // New returns a view of the files on this device and on the MPC client is
 // logged in to. It reaches the MPC's files until the login ends.
 func New(client *mpc.Client) fyne.CanvasObject {
-	v := &view{body: container.NewStack()}
+	v := &view{body: container.NewStack(), placesOf: mpcPlaces}
 	v.ExtendBaseWidget(v)
 	v.open(client)
 	return v
@@ -88,8 +91,10 @@ func (v *view) failed(client *mpc.Client) {
 // show shows local, this device's files, next to remote, the MPC's.
 func (v *view) show(local, remote files.FS) {
 	v.queue = newQueue()
-	v.local = newPane(local, lang.L("This device"), lang.L("this device"), lang.L("Copy to MPC"), theme.UploadIcon())
-	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"), theme.DownloadIcon())
+	v.local = newPane(local, lang.L("This device"), lang.L("this device"), lang.L("Copy to MPC"), theme.UploadIcon(), nil)
+	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"), theme.DownloadIcon(),
+		func() []place { return v.placesOf(remote, systemFiles()) })
+	v.remote.hidden = systemFiles()
 	v.local.onCopy = func(path string) { v.copy(v.local, path, v.remote) }
 	v.remote.onCopy = func(path string) { v.copy(v.remote, path, v.local) }
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
@@ -100,10 +105,12 @@ func (v *view) show(local, remote files.FS) {
 }
 
 // Shown lists the folders shown again, since the files may have changed
-// while the view didn't show. Call it when the view shows again.
+// while the view didn't show, and so may the system files setting. Call it
+// when the view shows again.
 func (v *view) Shown() {
 	if v.local != nil {
 		v.local.reload()
+		v.remote.hidden = systemFiles()
 		v.remote.reload()
 	}
 }

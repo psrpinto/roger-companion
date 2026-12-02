@@ -26,7 +26,16 @@ type pane struct {
 	place string
 	// onCopy copies the item at path to the other pane.
 	onCopy func(path string)
+	// places returns the places the pane offers, and keeps to, or is nil
+	// for a pane that goes anywhere. It's called off the UI goroutine.
+	places func() []place
 	// The rest is only used on the UI goroutine.
+	// hidden says whether files whose names start with a dot show.
+	hidden bool
+	// roots are the places offered, as last found.
+	roots []place
+	// syncing is true while the places menu is set to the folder shown.
+	syncing bool
 	// dir is the folder shown, empty until the first one is listed.
 	dir string
 	// entries are dir's files and folders, as listed.
@@ -40,12 +49,16 @@ type pane struct {
 	path                                         *widget.Entry
 	status                                       *widget.Label
 	up, refresh, copy, newFolder, rename, remove *widget.Button
+	// placeMenu chooses a place, if the pane has places.
+	placeMenu *widget.Select
 }
 
-// newPane returns a pane of f's files, titled title, that names them place in
-// messages. Its copy button is labelled copyLabel, with copyIcon.
-func newPane(f files.FS, title, place, copyLabel string, copyIcon fyne.Resource) *pane {
-	p := &pane{fs: f, place: place, selected: -1}
+// newPane returns a pane of f's files, titled title, that names them where in
+// messages. Its copy button is labelled copyLabel, with copyIcon. If places
+// isn't nil, the pane offers the places it returns in a menu, and shows
+// nothing outside them.
+func newPane(f files.FS, title, where, copyLabel string, copyIcon fyne.Resource, places func() []place) *pane {
+	p := &pane{fs: f, place: where, places: places, selected: -1}
 	p.ExtendBaseWidget(p)
 
 	p.list = newFileList(func() int { return len(p.entries) },
@@ -98,7 +111,11 @@ func newPane(f files.FS, title, place, copyLabel string, copyIcon fyne.Resource)
 	p.status.Importance = widget.DangerImportance
 	p.status.Hide()
 
-	heading := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	var heading fyne.CanvasObject = widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	if places != nil {
+		p.placeMenu = widget.NewSelect(nil, p.choosePlace)
+		heading = container.NewBorder(nil, nil, heading, nil, p.placeMenu)
+	}
 	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.path)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
 	actions := container.NewHBox(p.copy, layout.NewSpacer(), p.rename, p.remove)
@@ -111,8 +128,13 @@ func (p *pane) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(p.content)
 }
 
-// start lists the folder the files start in.
+// start lists the folder the files start in: the first place, if the pane
+// has places.
 func (p *pane) start() {
+	if p.places != nil {
+		p.refreshPlaces()
+		return
+	}
 	go func() {
 		home, err := p.fs.Home()
 		do(func() {
@@ -134,6 +156,11 @@ func (p *pane) load(dir, selectName string) {
 // loadSaying loads dir as load does, and then says status, a problem, unless
 // it's empty.
 func (p *pane) loadSaying(dir, selectName, status string) {
+	if !p.within(dir) {
+		p.path.SetText(p.dir)
+		p.showStatus(lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Files."))
+		return
+	}
 	p.loads++
 	load := p.loads
 	go func() {
@@ -155,9 +182,10 @@ func (p *pane) loadSaying(dir, selectName, status string) {
 	}()
 }
 
-// reload lists the folder shown again, keeping the selection.
+// reload lists the folder shown again, keeping the selection, and finds the
+// places again, if the pane has places.
 func (p *pane) reload() {
-	if p.dir == "" {
+	if p.dir == "" || p.places != nil {
 		p.start()
 		return
 	}
@@ -169,10 +197,12 @@ func (p *pane) reload() {
 }
 
 // show shows entries, dir's files and folders, with the item named selectName
-// selected, if there's one. Hidden files, whose names start with a dot, aren't
-// shown, and folders come first.
+// selected, if there's one. Hidden files, whose names start with a dot, show
+// only if hidden is true, and folders come first.
 func (p *pane) show(dir string, entries []files.Entry, selectName string) {
-	entries = slices.DeleteFunc(entries, func(e files.Entry) bool { return strings.HasPrefix(e.Name, ".") })
+	if !p.hidden {
+		entries = slices.DeleteFunc(entries, func(e files.Entry) bool { return strings.HasPrefix(e.Name, ".") })
+	}
 	slices.SortFunc(entries, func(a, b files.Entry) int {
 		if a.Dir() != b.Dir() {
 			if a.Dir() {
@@ -196,6 +226,7 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	if i := slices.IndexFunc(entries, func(e files.Entry) bool { return e.Name == selectName }); selectName != "" && i >= 0 {
 		p.list.Select(i)
 	}
+	p.syncPlace()
 	p.updateActions()
 }
 
@@ -230,7 +261,7 @@ func (p *pane) updateActions() {
 	} else {
 		p.newFolder.Enable()
 	}
-	if p.dir == "" || p.fs.Parent(p.dir) == p.dir {
+	if parent := p.fs.Parent(p.dir); p.dir == "" || parent == p.dir || !p.within(parent) {
 		p.up.Disable()
 	} else {
 		p.up.Enable()

@@ -1,5 +1,5 @@
-// Package settings is the Settings view: updates, the release notes,
-// permissions and information about the app.
+// Package settings is the Settings view: updates, the release notes, the
+// tools' settings, permissions and information about the app.
 package settings
 
 import (
@@ -15,10 +15,13 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// NewView returns the Settings view. permissions is the Permissions section,
-// or nil on systems that ask for none.
-func NewView(a fyne.App, updates *Updates, permissions fyne.CanvasObject) fyne.CanvasObject {
-	sections := []section{{lang.L("Updates"), theme.DownloadIcon(), updates.View()}}
+// NewView returns the Settings view. files is the Files section, and
+// permissions the Permissions section, or nil on systems that ask for none.
+func NewView(a fyne.App, updates *Updates, files, permissions fyne.CanvasObject) fyne.CanvasObject {
+	sections := []section{
+		{lang.L("Updates"), theme.DownloadIcon(), updates.View()},
+		{lang.L("Files"), theme.FolderIcon(), files},
+	}
 	if permissions != nil {
 		sections = append(sections, section{lang.L("Permissions"), theme.VisibilityIcon(), permissions})
 	}

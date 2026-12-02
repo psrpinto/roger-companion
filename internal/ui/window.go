@@ -116,7 +116,7 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 		w.permissions = permissions.NewStatus(ctx, a, w.ShowDevices)
 		permissionsView = w.permissions.View()
 	}
-	w.settings = settings.NewView(a, updates, permissionsView)
+	w.settings = settings.NewView(a, updates, files.Settings(a), permissionsView)
 	w.body = container.NewStack()
 
 	minSize := canvas.NewRectangle(color.Transparent)

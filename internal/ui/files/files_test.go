@@ -38,6 +38,10 @@ type harness struct {
 	w             fyne.Window
 	v             *view
 	local, remote string
+	// drive is a drive plugged into the MPC.
+	drive string
+	// noPlaces says the MPC has no storage.
+	noPlaces bool
 }
 
 // current is the harness of the test running, which runs the updates.
@@ -59,13 +63,23 @@ func TestMain(m *testing.M) {
 
 func newHarness(t *testing.T) *harness {
 	test.NewTempApp(t)
-	h := &harness{t: t, ui: make(chan func(), 64), done: make(chan struct{}), local: t.TempDir(), remote: t.TempDir()}
+	h := &harness{t: t, ui: make(chan func(), 64), done: make(chan struct{}), local: t.TempDir(), remote: t.TempDir(), drive: t.TempDir()}
 	current.Store(h)
 	t.Cleanup(func() {
 		current.CompareAndSwap(h, nil)
 		close(h.done)
 	})
-	h.v = &view{body: container.NewStack()}
+	// The MPC's internal storage is remote, and a drive is plugged in.
+	h.v = &view{body: container.NewStack(), placesOf: func(_ files.FS, system bool) []place {
+		if h.noPlaces {
+			return nil
+		}
+		places := []place{{"Internal storage", h.remote}, {"BACKUP", h.drive}}
+		if system {
+			places = append(places, place{"Whole system", "/"})
+		}
+		return places
+	}}
 	h.v.ExtendBaseWidget(h.v)
 	h.w = test.NewTempWindow(t, h.v)
 	h.w.Resize(fyne.NewSize(1000, 600))
@@ -362,5 +376,91 @@ func TestFormatSize(t *testing.T) {
 		if got := formatSize(n); got != want {
 			t.Errorf("formatSize(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestPlaces(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Project/Kit.xpj", "kit")
+	write(t, h.remote, ".hidden", "")
+	write(t, h.drive, "Backup.xpj", "backup")
+	h.show()
+	p := h.v.remote
+
+	// The pane starts in the first place, without hidden files, and can't go
+	// above it.
+	if p.dir != h.remote || p.placeMenu.Selected != "Internal storage" {
+		t.Fatalf("started in %s (%q)", p.dir, p.placeMenu.Selected)
+	}
+	if got := names(p); !slices.Equal(got, []string{"Project"}) {
+		t.Errorf("listed %v", got)
+	}
+	if !p.up.Disabled() {
+		t.Error("Up enabled at the top of a place")
+	}
+	p.open(0)
+	h.until(func() bool { return p.dir == filepath.Join(h.remote, "Project") })
+	if p.up.Disabled() || p.placeMenu.Selected != "Internal storage" {
+		t.Errorf("in a folder of a place: Up disabled %v, place %q", p.up.Disabled(), p.placeMenu.Selected)
+	}
+
+	// The menu goes to another place.
+	p.placeMenu.SetSelected("BACKUP")
+	h.until(func() bool { return p.dir == h.drive })
+	if got := names(p); !slices.Equal(got, []string{"Backup.xpj"}) {
+		t.Errorf("listed %v on the drive", got)
+	}
+
+	// A path outside the places isn't shown.
+	p.path.OnSubmitted(h.local)
+	h.until(func() bool { return p.status.Visible() })
+	if p.dir != h.drive || p.status.Text != lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Files.") {
+		t.Errorf("in %s, status %q", p.dir, p.status.Text)
+	}
+}
+
+func TestSystemFiles(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, ".hidden", "")
+	h.show()
+	p := h.v.remote
+
+	fyne.CurrentApp().Preferences().SetBool(systemFilesKey, true)
+	h.v.Shown()
+	h.until(func() bool { return slices.Contains(names(p), ".hidden") })
+	if p.up.Disabled() || !slices.Contains(p.placeMenu.Options, "Whole system") {
+		t.Fatalf("with system files: Up disabled %v, places %v", p.up.Disabled(), p.placeMenu.Options)
+	}
+	test.Tap(p.up)
+	h.until(func() bool { return p.dir == filepath.Dir(h.remote) })
+	if p.placeMenu.Selected != "Whole system" {
+		t.Errorf("place %q above the internal storage", p.placeMenu.Selected)
+	}
+
+	// Turned off again, the pane goes back to the first place.
+	fyne.CurrentApp().Preferences().SetBool(systemFilesKey, false)
+	h.v.Shown()
+	h.until(func() bool { return p.dir == h.remote && !slices.Contains(names(p), ".hidden") })
+}
+
+func TestNoPlaces(t *testing.T) {
+	h := newHarness(t)
+	h.noPlaces = true
+	h.v.show(rooted{files.Local(), h.local}, rooted{files.Local(), h.remote})
+	h.until(func() bool { return h.v.remote.status.Visible() })
+	if h.v.remote.status.Text != lang.L("Couldn't find the MPC's storage.") || !h.v.remote.newFolder.Disabled() {
+		t.Errorf("status %q, New folder disabled %v", h.v.remote.status.Text, h.v.remote.newFolder.Disabled())
+	}
+}
+
+func TestSettings(t *testing.T) {
+	a := test.NewTempApp(t)
+	check := find(Settings(a), func(*widget.Check) bool { return true })
+	if check.Checked {
+		t.Fatal("system files shown by default")
+	}
+	test.Tap(check)
+	if !a.Preferences().Bool(systemFilesKey) {
+		t.Error("checking it didn't turn system files on")
 	}
 }
