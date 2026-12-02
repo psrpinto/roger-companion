@@ -30,11 +30,16 @@ for arch in ${usage_arch:-amd64 arm64}; do
   # though Go 1.27 needs 13 (keep it in step with README's Install section),
   # and lacks what local network access needs: the alert's text, and the
   # service types the app browses for (internal/discovery.Service), without
-  # which macOS refuses the browse.
+  # which macOS refuses the browse. It also lacks the text of the alerts macOS
+  # shows when the Browser first opens the Desktop, Documents or Downloads
+  # folder; without it, they say only that the app wants access.
   plist="dist/macos-$arch/$APP_NAME.app/Contents/Info.plist"
   plutil -replace LSMinimumSystemVersion -string 13.0 "$plist"
   plutil -replace NSLocalNetworkUsageDescription -string "$APP_NAME needs access to your local network to connect to your MPC." "$plist"
   plutil -replace NSBonjourServices -json '["_inmusic-device._tcp"]' "$plist"
+  for folder in Desktop Documents Downloads; do
+    plutil -replace "NS${folder}FolderUsageDescription" -string "This lets you copy files between your $folder folder and your MPC." "$plist"
+  done
   # fyne doesn't re-sign the bundle, and the Go linker's signature on the bare
   # executable doesn't cover Info.plist and Resources/, so Gatekeeper would
   # report the downloaded app as "damaged".
