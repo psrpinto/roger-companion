@@ -61,9 +61,6 @@ type FS interface {
 	Parent(name string) string
 	// Base returns name's last element.
 	Base(name string) string
-	// Clean returns path, typed by the user, in its clean form. It's false
-	// unless path is absolute.
-	Clean(path string) (string, bool)
 }
 
 // Problem is a kind of failure, which says what to tell the user.

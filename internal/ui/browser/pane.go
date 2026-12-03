@@ -50,7 +50,7 @@ type pane struct {
 
 	content fyne.CanvasObject
 	list    *fileList
-	path    *widget.Entry
+	crumbs  *breadcrumbs
 	status  *widget.Label
 	// refused says the system didn't let the app list dir. refusal then
 	// shows why, and how to allow it, in place of the list.
@@ -84,15 +84,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		p.updateActions()
 	}
 
-	p.path = widget.NewEntry()
-	p.path.OnSubmitted = func(typed string) {
-		dir, ok := p.fs.Clean(strings.TrimSpace(typed))
-		if !ok {
-			p.showStatus(lang.L("Type a full path, starting from the top folder."))
-			return
-		}
-		p.load(dir, "")
-	}
+	p.crumbs = newBreadcrumbs(func(dir string) { p.load(dir, "") })
 	p.up = widget.NewButtonWithIcon("", theme.MoveUpIcon(), func() {
 		if p.dir != "" {
 			p.load(p.fs.Parent(p.dir), p.fs.Base(p.dir))
@@ -141,7 +133,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		p.placeMenu = widget.NewSelect(nil, p.choosePlace)
 		heading = container.NewBorder(nil, nil, heading, nil, p.placeMenu)
 	}
-	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.path)
+	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.crumbs)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
 	// The panes mirror each other: the copy buttons are next to each
 	// other, between the panes, and the rest at the outer edges, so each
@@ -189,11 +181,6 @@ func (p *pane) load(dir, selectName string) {
 // loadSaying loads dir as load does, and then says status, a problem, unless
 // it's empty.
 func (p *pane) loadSaying(dir, selectName, status string) {
-	if !p.within(dir) {
-		p.path.SetText(p.dir)
-		p.showStatus(lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Browser."))
-		return
-	}
 	p.loads++
 	load := p.loads
 	go func() {
@@ -211,7 +198,6 @@ func (p *pane) loadSaying(dir, selectName, status string) {
 				return
 			}
 			if err != nil {
-				p.path.SetText(p.dir)
 				p.showStatus(describe(lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": dir}), err))
 				return
 			}
@@ -259,7 +245,7 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	p.refused = false
 	p.refusal.Hide()
 	p.list.Show()
-	p.path.SetText(dir)
+	p.crumbs.set(p.crumbsOf(dir))
 	p.hideStatus()
 	p.list.UnselectAll()
 	p.selected = -1
@@ -281,7 +267,7 @@ func (p *pane) showRefusal(dir, text string) {
 	p.dir = dir
 	p.entries = nil
 	p.refused = true
-	p.path.SetText(dir)
+	p.crumbs.set(p.crumbsOf(dir))
 	p.hideStatus()
 	p.list.UnselectAll()
 	p.selected = -1
@@ -290,6 +276,36 @@ func (p *pane) showRefusal(dir, text string) {
 	p.refusalText.SetText(text)
 	p.refusal.Show()
 	p.updateActions()
+}
+
+// crumbsOf returns the folders on the path to dir, from the top of its place,
+// or of the files if the pane has no places.
+func (p *pane) crumbsOf(dir string) []crumb {
+	top := ""
+	var topName string
+	if r := p.placeOf(dir); r != nil {
+		top, topName = r.path, r.name
+	}
+	var crumbs []crumb
+	for d := dir; ; d = p.fs.Parent(d) {
+		if d == top {
+			crumbs = append(crumbs, crumb{name: topName, path: d})
+			break
+		}
+		if p.fs.Parent(d) == d {
+			// The top of this device's files: the computer, named
+			// after its drive where there's more than one (C:\).
+			name := d
+			if d == "/" {
+				name = ""
+			}
+			crumbs = append(crumbs, crumb{name: name, icon: theme.ComputerIcon(), path: d})
+			break
+		}
+		crumbs = append(crumbs, crumb{name: p.fs.Base(d), path: d})
+	}
+	slices.Reverse(crumbs)
+	return crumbs
 }
 
 // open opens item id if it's a folder.

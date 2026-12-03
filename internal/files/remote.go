@@ -113,7 +113,3 @@ func (remote) Parent(name string) string {
 func (remote) Base(name string) string {
 	return path.Base(name)
 }
-
-func (remote) Clean(p string) (string, bool) {
-	return path.Clean(p), path.IsAbs(p)
-}

@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
@@ -217,20 +218,19 @@ func TestListing(t *testing.T) {
 
 func TestOpenFails(t *testing.T) {
 	h := newHarness(t)
+	write(t, h.local, "Gone/a", "a")
 	h.show()
-	missing := filepath.Join(h.local, "Missing")
-	test.Type(h.v.local.path, "")
-	h.v.local.path.SetText(missing)
-	h.v.local.path.OnSubmitted(missing)
-	h.until(func() bool { return h.v.local.status.Visible() })
-	want := lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": missing}) + " " + lang.L("It isn't there any more.")
-	if h.v.local.status.Text != want || h.v.local.dir != h.local || h.v.local.path.Text != h.local {
-		t.Errorf("status %q in %s, want %q in %s", h.v.local.status.Text, h.v.local.dir, want, h.local)
+	gone := filepath.Join(h.local, "Gone")
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
 	}
-
-	h.v.local.path.OnSubmitted("relative")
-	if h.v.local.status.Text != lang.L("Type a full path, starting from the top folder.") {
-		t.Errorf("status %q for a relative path", h.v.local.status.Text)
+	p := h.v.local
+	selectName(t, p, "Gone")
+	p.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	h.until(func() bool { return p.status.Visible() })
+	want := lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": gone}) + " " + lang.L("It isn't there any more.")
+	if p.status.Text != want || p.dir != h.local || p.crumbs.names()[len(p.crumbs.names())-1] != filepath.Base(h.local) {
+		t.Errorf("status %q in %s (%v), want %q in %s", p.status.Text, p.dir, p.crumbs.names(), want, h.local)
 	}
 }
 
@@ -253,7 +253,7 @@ func TestOpenRefused(t *testing.T) {
 	h.v.local.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
 	h.until(func() bool { return h.v.local.refused })
 	p := h.v.local
-	if p.dir != documents || p.path.Text != documents || len(p.entries) != 0 {
+	if p.dir != documents || !slices.Equal(p.crumbs.names()[len(p.crumbs.names())-2:], []string{filepath.Base(h.local), "Documents"}) || len(p.entries) != 0 {
 		t.Errorf("in %s with %v, want %s, empty", p.dir, names(p), documents)
 	}
 	if !p.refusal.Visible() || p.list.Visible() || p.refusalText.Text != "Allow it in System Settings." {
@@ -488,11 +488,54 @@ func TestPlaces(t *testing.T) {
 		t.Errorf("listed %v on the drive", got)
 	}
 
-	// A path outside the places isn't shown.
-	p.path.OnSubmitted(h.local)
-	h.until(func() bool { return p.status.Visible() })
-	if p.dir != h.drive || p.status.Text != lang.L("Only the MPC's storage and drives are shown. To see everything, turn on system files in Settings › Browser.") {
-		t.Errorf("in %s, status %q", p.dir, p.status.Text)
+	// The breadcrumbs start at the place, by its name.
+	if got := p.crumbs.names(); !slices.Equal(got, []string{"BACKUP"}) {
+		t.Errorf("breadcrumbs %v at the top of the drive", got)
+	}
+	p.placeMenu.SetSelected("Internal storage")
+	h.until(func() bool { return p.dir == h.remote })
+	p.open(0)
+	h.until(func() bool { return p.dir == filepath.Join(h.remote, "Project") })
+	if got := p.crumbs.names(); !slices.Equal(got, []string{"Internal storage", "Project"}) {
+		t.Errorf("breadcrumbs %v in Project", got)
+	}
+	test.Tap(p.crumbs.buttons[0])
+	h.until(func() bool { return p.dir == h.remote })
+}
+
+func TestBreadcrumbs(t *testing.T) {
+	h := newHarness(t)
+	h.show()
+	p := h.v.local
+
+	// This device's start at the computer.
+	if got := p.crumbs.crumbs[0]; got.path != filepath.VolumeName(h.local)+string(filepath.Separator) || got.icon == nil {
+		t.Errorf("first crumb %+v", got)
+	}
+
+	// Too narrow for them all, the first ones fold into the … button,
+	// which lists them; the folder shown stays.
+	var opened string
+	b := newBreadcrumbs(func(dir string) { opened = dir })
+	b.set([]crumb{{name: "", icon: theme.ComputerIcon(), path: "/"}, {name: "Users", path: "/Users"}, {name: "someone", path: "/Users/someone"},
+		{name: "Music", path: "/Users/someone/Music"}, {name: "Samples", path: "/Users/someone/Music/Samples"}})
+	w := test.NewTempWindow(t, b)
+	w.Resize(fyne.NewSize(1000, 60))
+	if b.folded != 0 || b.more.Visible() {
+		t.Errorf("%d folded with room for all", b.folded)
+	}
+	w.Resize(fyne.NewSize(b.MinSize().Width+120, 60))
+	if b.folded == 0 || !b.more.Visible() || !b.current.Visible() || b.buttons[0].Visible() {
+		t.Fatalf("%d folded when narrow; … shown: %v", b.folded, b.more.Visible())
+	}
+	test.Tap(b.more)
+	menu := find(w.Canvas().Overlays().Top(), func(*widget.PopUpMenu) bool { return true })
+	if menu == nil {
+		t.Fatal("… shows no menu")
+	}
+	b.onOpen(b.crumbs[0].path)
+	if opened != "/" {
+		t.Errorf("opened %q", opened)
 	}
 }
 

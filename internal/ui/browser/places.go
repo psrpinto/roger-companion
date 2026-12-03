@@ -74,7 +74,7 @@ func (p *pane) refreshPlaces() {
 				p.dir = ""
 				p.entries = nil
 				p.list.Refresh()
-				p.path.SetText("")
+				p.crumbs.set(nil)
 				p.syncPlace()
 				p.updateActions()
 				p.showStatus(lang.L("Couldn't find the MPC's storage."))

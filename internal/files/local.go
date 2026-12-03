@@ -96,7 +96,3 @@ func (local) Parent(name string) string {
 func (local) Base(name string) string {
 	return filepath.Base(name)
 }
-
-func (local) Clean(path string) (string, bool) {
-	return filepath.Clean(path), filepath.IsAbs(path)
-}
