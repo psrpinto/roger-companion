@@ -27,17 +27,20 @@ var (
 // cardWidth is the widest the queue's card gets.
 const cardWidth = 360
 
-// job is a copy waiting or under way.
+// job is a copy waiting or under way, of one or more items.
 type job struct {
-	from *pane
-	path string
-	to   *pane
-	dir  string
+	from  *pane
+	paths []string
+	to    *pane
+	dir   string
 }
 
-// name is the name of what the job copies.
-func (j job) name() string {
-	return j.from.fs.Base(j.path)
+// what says what the job copies: the item's name, or how many items.
+func (j job) what() string {
+	if len(j.paths) == 1 {
+		return j.from.fs.Base(j.paths[0])
+	}
+	return lang.L("{{.Count}} items", map[string]any{"Count": len(j.paths)})
 }
 
 // queue copies one thing at a time. Once it has been copying for showDelay,
@@ -156,12 +159,12 @@ func (q *queue) next() {
 	q.waiting = q.waiting[1:]
 	ctx, cancel := context.WithCancel(context.Background())
 	q.cancel = cancel
-	q.title.SetText(lang.L("Copying {{.Name}} to {{.Place}}", map[string]any{"Name": j.name(), "Place": j.to.place}))
+	q.title.SetText(lang.L("Copying {{.Name}} to {{.Place}}", map[string]any{"Name": j.what(), "Place": j.to.place}))
 	q.bar.SetValue(0)
-	q.sizes = ""
+	q.sizes = lang.L("Counting files…")
 	q.showDetail()
 	go func() {
-		err := files.Copy(ctx, j.from.fs, j.path, j.to.fs, j.dir, func(p files.Progress) {
+		err := files.Copy(ctx, j.from.fs, j.paths, j.to.fs, j.dir, func(p files.Progress) {
 			do(func() { q.progress(p) })
 		})
 		do(func() { q.done(j, err) })
@@ -170,6 +173,11 @@ func (q *queue) next() {
 
 // progress shows how far the copy under way has got.
 func (q *queue) progress(p files.Progress) {
+	if p.Counting {
+		q.sizes = lang.L("Counting files: {{.Count}} so far", map[string]any{"Count": p.Files})
+		q.showDetail()
+		return
+	}
 	switch {
 	case p.Bytes > 0:
 		q.bar.SetValue(float64(p.BytesDone) / float64(p.Bytes))
@@ -207,12 +215,12 @@ func (q *queue) done(j job, err error) {
 	case err == nil:
 	case files.ProblemOf(err) == files.Cancelled:
 	default:
-		q.problem.SetText(describe(lang.L("Couldn't copy {{.Name}} to {{.Place}}.", map[string]any{"Name": j.name(), "Place": j.to.place}), err))
+		q.problem.SetText(describe(lang.L("Couldn't copy {{.Name}} to {{.Place}}.", map[string]any{"Name": j.what(), "Place": j.to.place}), err))
 		q.failed.Show()
 	}
 	// Even a failed copy may have copied something.
 	if j.to.dir == j.dir {
-		j.to.load(j.dir, j.name())
+		j.to.load(j.dir, j.from.fs.Base(j.paths[0]))
 	}
 	q.next()
 	q.render()

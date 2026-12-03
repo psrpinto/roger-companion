@@ -8,13 +8,15 @@ import (
 
 // Progress is how far a copy has got.
 type Progress struct {
-	// File is the name of the file being copied.
-	File             string
+	// Counting is set while the copy is still finding what to copy: Files
+	// and Bytes are what it has found so far.
+	Counting         bool
 	Files, FilesDone int
 	Bytes, BytesDone int64
 }
 
-// every is how often Copy reports progress while it copies a file.
+// every is how often Copy reports progress at most, but when it has
+// counted what to copy and when it's done.
 const every = 100 * time.Millisecond
 
 // item is a file or folder Copy copies.
@@ -23,79 +25,96 @@ type item struct {
 	entry    Entry
 }
 
-// Copy copies from, a file or folder in src, into the folder dir in dst,
-// under the same name, until ctx is done. A folder is copied with everything
-// in it, merged into a folder of the same name in dir, if there's one; files
-// with the same names are replaced. Links to folders inside it are skipped,
-// so a link can't make the copy endless, and so are files that aren't
-// regular files, such as devices. Modification times are kept.
+// Copy copies from, files and folders in src, into the folder dir in dst,
+// under the same names, until ctx is done. A folder is copied with
+// everything in it, merged into a folder of the same name in dir, if there's
+// one; files with the same names are replaced. Links to folders inside it
+// are skipped, so a link can't make the copy endless, and so are files that
+// aren't regular files, such as devices. Modification times are kept.
 //
-// It calls progress once it knows how much there is to copy, as each file
-// starts, every 100 ms while it copies one, and once it's done. A file it
-// fails to finish is removed.
-func Copy(ctx context.Context, src FS, from string, dst FS, dir string, progress func(Progress)) error {
-	top, err := src.Stat(from)
-	if err != nil {
-		return err
-	}
-	var items []item
-	if err := walk(ctx, src, from, dst, dst.Join(dir, src.Base(from)), top, &items); err != nil {
-		return err
-	}
-	var p Progress
-	for _, it := range items {
-		if !it.entry.Dir() {
-			p.Files++
-			p.Bytes += it.entry.Size
+// It calls progress every 100 ms at most while it counts what to copy and
+// while it copies, once it has counted, and once it's done. A file it fails
+// to finish is removed.
+func Copy(ctx context.Context, src FS, from []string, dst FS, dir string, progress func(Progress)) error {
+	c := &copier{ctx: ctx, src: src, dst: dst, progress: progress, last: time.Now()}
+	c.p.Counting = true
+	for _, f := range from {
+		top, err := src.Stat(f)
+		if err != nil {
+			return err
+		}
+		if err := c.walk(f, dst.Join(dir, src.Base(f)), top); err != nil {
+			return err
 		}
 	}
-	progress(p)
-	last := time.Now()
-	for _, it := range items {
+	c.p.Counting = false
+	c.report(true)
+	for _, it := range c.items {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if it.entry.Dir() {
 			if err := mkdir(dst, it.to); err != nil {
 				return err
 			}
 			continue
 		}
-		p.File = it.entry.Name
-		progress(p)
 		err := copyFile(ctx, src, it.from, dst, it.to, it.entry.Size, func(n int64) {
-			p.BytesDone += n
-			if time.Since(last) >= every {
-				last = time.Now()
-				progress(p)
-			}
+			c.p.BytesDone += n
+			c.report(false)
 		})
 		if err != nil {
 			return err
 		}
-		p.FilesDone++
+		c.p.FilesDone++
+		c.report(false)
 	}
 	// Folders get their times last, since copying into them changes them.
-	for i := len(items) - 1; i >= 0; i-- {
+	for i := len(c.items) - 1; i >= 0; i-- {
 		// Some places can't keep times, which isn't worth failing for.
-		_ = dst.Chtimes(items[i].to, items[i].entry.Modified)
+		_ = dst.Chtimes(c.items[i].to, c.items[i].entry.Modified)
 	}
-	p.File = ""
-	progress(p)
+	c.report(true)
 	return nil
 }
 
-// walk adds from, described by e, to items, with everything in it if it's a
-// folder, to be copied to to.
-func walk(ctx context.Context, src FS, from string, dst FS, to string, e Entry, items *[]item) error {
-	if err := ctx.Err(); err != nil {
+// copier is a copy Copy makes.
+type copier struct {
+	ctx      context.Context
+	src, dst FS
+	items    []item
+	p        Progress
+	progress func(Progress)
+	// last is when progress was last reported.
+	last time.Time
+}
+
+// report reports the progress, if it's been reported more than every ago,
+// or if now is set.
+func (c *copier) report(now bool) {
+	if now || time.Since(c.last) >= every {
+		c.last = time.Now()
+		c.progress(c.p)
+	}
+}
+
+// walk adds from, described by e, to the items, with everything in it if
+// it's a folder, to be copied to to, and counts its files.
+func (c *copier) walk(from, to string, e Entry) error {
+	if err := c.ctx.Err(); err != nil {
 		return err
 	}
 	if !e.Dir() {
 		if e.Mode.IsRegular() {
-			*items = append(*items, item{from: from, to: to, entry: e})
+			c.items = append(c.items, item{from: from, to: to, entry: e})
+			c.p.Files++
+			c.p.Bytes += e.Size
+			c.report(false)
 		}
 		return nil
 	}
-	*items = append(*items, item{from: from, to: to, entry: e})
-	entries, err := src.ReadDir(from)
+	c.items = append(c.items, item{from: from, to: to, entry: e})
+	entries, err := c.src.ReadDir(from)
 	if err != nil {
 		return err
 	}
@@ -103,7 +122,7 @@ func walk(ctx context.Context, src FS, from string, dst FS, to string, e Entry, 
 		if child.Link && child.Dir() {
 			continue
 		}
-		if err := walk(ctx, src, src.Join(from, child.Name), dst, dst.Join(to, child.Name), child, items); err != nil {
+		if err := c.walk(c.src.Join(from, child.Name), c.dst.Join(to, child.Name), child); err != nil {
 			return err
 		}
 	}

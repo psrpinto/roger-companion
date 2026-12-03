@@ -386,6 +386,63 @@ func TestDropped(t *testing.T) {
 	h.until(func() bool { return slices.Contains(names(h.v.remote), "Kick.wav") })
 }
 
+// TestDroppedTogether checks that items dropped together are copied as one,
+// after one question about those already there.
+func TestDroppedTogether(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Kick.wav", "new")
+	write(t, h.local, "Snare.wav", "snare")
+	write(t, h.local, "Project/Kit.xpj", "kit")
+	write(t, h.remote, "Kick.wav", "old")
+	write(t, h.remote, "Project/Other.xpj", "other")
+	h.show()
+
+	var uris []fyne.URI
+	for _, name := range []string{"Kick.wav", "Snare.wav", "Project"} {
+		uris = append(uris, storage.NewFileURI(filepath.Join(h.local, name)))
+	}
+	h.v.Dropped(uris)
+	h.until(func() bool { return h.w.Canvas().Overlays().Top() != nil })
+	if n := len(h.w.Canvas().Overlays().List()); n != 1 {
+		t.Fatalf("%d questions, want 1", n)
+	}
+	want := lang.L("These are already there: {{.Names}}. Files will be replaced. Folders will be merged: files in them with the same names as the ones copied will be replaced.", map[string]any{"Names": "Kick.wav, Project"})
+	if find(h.w.Canvas().Overlays().Top(), func(l *widget.Label) bool { return l.Text == want }) == nil {
+		t.Errorf("no question saying %q", want)
+	}
+	// The copy starts as Replace is tapped.
+	test.Tap(h.overlayButton(lang.L("Replace")))
+	if n := len(h.v.queue.waiting); h.v.queue.cancel == nil || n != 0 {
+		t.Errorf("%d copies waiting, want one copy of all under way", n)
+	}
+	if want := lang.L("Copying {{.Name}} to {{.Place}}", map[string]any{"Name": lang.L("{{.Count}} items", map[string]any{"Count": 3}), "Place": lang.L("the MPC")}); h.v.queue.title.Text != want {
+		t.Errorf("title %q, want %q", h.v.queue.title.Text, want)
+	}
+	h.idle()
+	for name, want := range map[string]string{"Kick.wav": "new", "Snare.wav": "snare", "Project/Kit.xpj": "kit", "Project/Other.xpj": "other"} {
+		if got := read(t, h.remote, name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestReplaceQuestion(t *testing.T) {
+	test.NewTempApp(t)
+	file := func(name string) files.Entry { return files.Entry{Name: name} }
+	var many []files.Entry
+	for _, name := range []string{"1.wav", "2.wav", "3.wav", "4.wav", "5.wav", "6.wav", "7.wav"} {
+		many = append(many, file(name))
+	}
+	title, message := replaceQuestion(many)
+	if title != lang.L("Replace files?") {
+		t.Errorf("title %q", title)
+	}
+	names := lang.L("{{.Names}} and {{.Count}} more", map[string]any{"Names": "1.wav, 2.wav, 3.wav, 4.wav, 5.wav", "Count": 2})
+	if want := lang.L("These files are already there: {{.Names}}. They will be replaced.", map[string]any{"Names": names}); message != want {
+		t.Errorf("message %q, want %q", message, want)
+	}
+}
+
 func TestChanges(t *testing.T) {
 	h := newHarness(t)
 	write(t, h.remote, "Kit.xpj", "kit")

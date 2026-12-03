@@ -4,6 +4,8 @@
 package browser
 
 import (
+	"strings"
+
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
@@ -92,8 +94,8 @@ func (v *view) show(local, remote files.FS) {
 	v.remote.hidden = systemFiles()
 	v.local.access = folderAccess
 	v.local.other, v.remote.other = v.remote, v.local
-	v.local.onCopy = func(path string) { v.copy(v.local, path, v.remote) }
-	v.remote.onCopy = func(path string) { v.copy(v.remote, path, v.local) }
+	v.local.onCopy = func(path string) { v.copy(v.local, []string{path}, v.remote) }
+	v.remote.onCopy = func(path string) { v.copy(v.remote, []string{path}, v.local) }
 	// The copies show over the MPC's files, above its buttons.
 	v.remote.listing.Add(v.queue.view)
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
@@ -115,7 +117,7 @@ func (v *view) Shown() {
 }
 
 // Dropped copies the files and folders at uris, dropped from another app, to
-// the folder the MPC's pane shows.
+// the folder the MPC's pane shows, as one copy.
 func (v *view) Dropped(uris []fyne.URI) {
 	if v.remote == nil {
 		return
@@ -124,36 +126,94 @@ func (v *view) Dropped(uris []fyne.URI) {
 		v.remote.showStatus(lang.L("Can't copy to {{.Place}}: it's read-only.", map[string]any{"Place": r.name}))
 		return
 	}
+	var paths []string
 	for _, u := range uris {
 		if u.Scheme() == storage.NewFileURI("/").Scheme() {
-			v.copy(v.local, u.Path(), v.remote)
+			paths = append(paths, u.Path())
 		}
+	}
+	if len(paths) > 0 {
+		v.copy(v.local, paths, v.remote)
 	}
 }
 
-// copy copies the item at path in from to the folder to shows. If something
-// there has its name, it asks whether to replace it first.
-func (v *view) copy(from *pane, path string, to *pane) {
+// copy copies the items at paths in from to the folder to shows, as one
+// copy. If something there has the name of one of them, it asks whether to
+// replace them first, once.
+func (v *view) copy(from *pane, paths []string, to *pane) {
 	if !to.writable() {
 		return
 	}
-	j := job{from: from, path: path, to: to, dir: to.dir}
-	name := j.name()
+	j := job{from: from, paths: paths, to: to, dir: to.dir}
 	go func() {
-		e, err := to.fs.Stat(to.fs.Join(j.dir, name))
+		clashes := clashing(from.fs, paths, to.fs, j.dir)
 		do(func() {
-			if err != nil {
-				// Nothing has its name, or the copy says why it can't.
+			if len(clashes) == 0 {
+				// Nothing has their names, or the copy says why it can't.
 				v.queue.add(j)
 				return
 			}
-			title := lang.L("Replace file?")
-			message := lang.L("There's already a file named {{.Name}} there. It will be replaced.", map[string]any{"Name": name})
-			if e.Dir() {
-				title = lang.L("Replace folder?")
-				message = lang.L("There's already a folder named {{.Name}} there. Files in it with the same names as the ones copied will be replaced.", map[string]any{"Name": name})
-			}
+			title, message := replaceQuestion(clashes)
 			askConfirm(windowOf(v), title, message, lang.L("Replace"), widget.HighImportance, func() { v.queue.add(j) })
 		})
 	}()
+}
+
+// clashing returns the items in dir, in dst, with the names of the items at
+// paths, in src, in their order. It lists dir once for several items, since
+// on the MPC each look is a round trip. If it can't look, it returns none:
+// the copy then says why it can't copy.
+func clashing(src files.FS, paths []string, dst files.FS, dir string) []files.Entry {
+	if len(paths) == 1 {
+		if e, err := dst.Stat(dst.Join(dir, src.Base(paths[0]))); err == nil {
+			return []files.Entry{e}
+		}
+		return nil
+	}
+	entries, err := dst.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	there := make(map[string]files.Entry, len(entries))
+	for _, e := range entries {
+		there[e.Name] = e
+	}
+	var clashes []files.Entry
+	for _, p := range paths {
+		if e, ok := there[src.Base(p)]; ok {
+			clashes = append(clashes, e)
+		}
+	}
+	return clashes
+}
+
+// mostNamed is how many names a question lists at most.
+const mostNamed = 5
+
+// replaceQuestion asks whether to replace clashes, the items with the names
+// of those copied: its title, and its message.
+func replaceQuestion(clashes []files.Entry) (title, message string) {
+	if len(clashes) == 1 {
+		name := clashes[0].Name
+		if clashes[0].Dir() {
+			return lang.L("Replace folder?"), lang.L("There's already a folder named {{.Name}} there. Files in it with the same names as the ones copied will be replaced.", map[string]any{"Name": name})
+		}
+		return lang.L("Replace file?"), lang.L("There's already a file named {{.Name}} there. It will be replaced.", map[string]any{"Name": name})
+	}
+	var names []string
+	folders := false
+	for i, e := range clashes {
+		folders = folders || e.Dir()
+		if i < mostNamed {
+			names = append(names, e.Name)
+		}
+	}
+	list := strings.Join(names, ", ")
+	if n := len(clashes) - len(names); n > 0 {
+		list = lang.L("{{.Names}} and {{.Count}} more", map[string]any{"Names": list, "Count": n})
+	}
+	if !folders {
+		return lang.L("Replace files?"), lang.L("These files are already there: {{.Names}}. They will be replaced.", map[string]any{"Names": list})
+	}
+	return lang.L("Replace items?"), lang.L("These are already there: {{.Names}}. Files will be replaced. Folders will be merged: files in them with the same names as the ones copied will be replaced.", map[string]any{"Names": list})
 }

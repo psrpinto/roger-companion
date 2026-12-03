@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -97,8 +98,10 @@ func TestCopyFolder(t *testing.T) {
 			}
 
 			var reports []Progress
-			err := Copy(context.Background(), fss[0], filepath.Join(src, "Project"), fss[1], dst, func(p Progress) {
-				reports = append(reports, p)
+			err := Copy(context.Background(), fss[0], []string{filepath.Join(src, "Project")}, fss[1], dst, func(p Progress) {
+				if !p.Counting {
+					reports = append(reports, p)
+				}
 			})
 			if err != nil {
 				t.Fatal(err)
@@ -138,7 +141,7 @@ func TestCopyMerges(t *testing.T) {
 			write(t, src, "Project/Kit.xpj", "new")
 			write(t, dst, "Project/Kit.xpj", "old")
 			write(t, dst, "Project/Other.xpj", "other")
-			if err := Copy(context.Background(), fss[0], filepath.Join(src, "Project"), fss[1], dst, func(Progress) {}); err != nil {
+			if err := Copy(context.Background(), fss[0], []string{filepath.Join(src, "Project")}, fss[1], dst, func(Progress) {}); err != nil {
 				t.Fatal(err)
 			}
 			if got := read(t, dst, "Project/Kit.xpj"); got != "new" {
@@ -151,14 +154,59 @@ func TestCopyMerges(t *testing.T) {
 	}
 }
 
+func TestCopySeveral(t *testing.T) {
+	for name, fss := range systems(t) {
+		t.Run(name, func(t *testing.T) {
+			src, dst := t.TempDir(), t.TempDir()
+			write(t, src, "Kick.wav", "kick")
+			write(t, src, "Project/Kit.xpj", "kit")
+			var last Progress
+			err := Copy(context.Background(), fss[0], []string{filepath.Join(src, "Kick.wav"), filepath.Join(src, "Project")}, fss[1], dst, func(p Progress) {
+				last = p
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := read(t, dst, "Kick.wav"); got != "kick" {
+				t.Errorf("Kick.wav = %q", got)
+			}
+			if got := read(t, dst, "Project/Kit.xpj"); got != "kit" {
+				t.Errorf("Kit.xpj = %q", got)
+			}
+			if want := (Progress{Files: 2, FilesDone: 2, Bytes: 7, BytesDone: 7}); last != want {
+				t.Errorf("last progress %+v, want %+v", last, want)
+			}
+		})
+	}
+}
+
+// TestCopyReportsSeldom checks that a copy of many small files reports
+// progress every 100 ms at most, besides once it has counted and once it's
+// done.
+func TestCopyReportsSeldom(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	for i := range 500 {
+		write(t, src, fmt.Sprintf("Samples/%03d.wav", i), "x")
+	}
+	reports := 0
+	start := time.Now()
+	if err := Copy(context.Background(), Local(), []string{filepath.Join(src, "Samples")}, Local(), dst, func(Progress) { reports++ }); err != nil {
+		t.Fatal(err)
+	}
+	if most := 3 + int(time.Since(start)/every); reports > most {
+		t.Errorf("%d reports, want %d at most", reports, most)
+	}
+}
+
 func TestCopyCancelled(t *testing.T) {
 	for name, fss := range systems(t) {
 		t.Run(name, func(t *testing.T) {
 			src, dst := t.TempDir(), t.TempDir()
 			write(t, src, "Kick.wav", string(bytes.Repeat([]byte("x"), 1<<20)))
 			ctx, cancel := context.WithCancel(context.Background())
-			err := Copy(ctx, fss[0], filepath.Join(src, "Kick.wav"), fss[1], dst, func(p Progress) {
-				if p.File != "" {
+			// Cancelled once it has counted, before it copies anything.
+			err := Copy(ctx, fss[0], []string{filepath.Join(src, "Kick.wav")}, fss[1], dst, func(p Progress) {
+				if !p.Counting {
 					cancel()
 				}
 			})
