@@ -21,7 +21,11 @@ type Entry struct {
 	// it points nowhere.
 	Mode fs.FileMode
 	// Link says the entry is a symbolic link.
-	Link     bool
+	Link bool
+	// Hidden says the system hides the entry, as macOS's hidden flag and
+	// Windows's hidden attribute do. Names starting with a dot aren't
+	// marked.
+	Hidden   bool
 	Size     int64
 	Modified time.Time
 }

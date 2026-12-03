@@ -39,7 +39,7 @@ func (l local) ReadDir(dir string) ([]Entry, error) {
 
 // entry describes the file at name, whose own info is info.
 func (local) entry(name string, info fs.FileInfo) Entry {
-	e := Entry{Name: info.Name(), Mode: info.Mode(), Size: info.Size(), Modified: info.ModTime()}
+	e := Entry{Name: info.Name(), Mode: info.Mode(), Size: info.Size(), Modified: info.ModTime(), Hidden: hidden(name, info)}
 	if info.Mode()&fs.ModeSymlink != 0 {
 		e.Link = true
 		if target, err := os.Stat(name); err == nil {

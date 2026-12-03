@@ -34,7 +34,8 @@ type pane struct {
 	// it in the system's settings. It's called off the UI goroutine.
 	access func(dir string, err error) string
 	// The rest is only used on the UI goroutine.
-	// hidden says whether files whose names start with a dot show.
+	// hidden says whether hidden files show: those whose names start with
+	// a dot, and those the system hides.
 	hidden bool
 	// roots are the places offered, as last found.
 	roots []place
@@ -224,11 +225,11 @@ func (p *pane) reload() {
 }
 
 // show shows entries, dir's files and folders, with the item named selectName
-// selected, if there's one. Hidden files, whose names start with a dot, show
-// only if hidden is true, and folders come first.
+// selected, if there's one. Hidden files, whose names start with a dot or
+// that the system hides, show only if hidden is true, and folders come first.
 func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	if !p.hidden {
-		entries = slices.DeleteFunc(entries, func(e files.Entry) bool { return strings.HasPrefix(e.Name, ".") })
+		entries = slices.DeleteFunc(entries, func(e files.Entry) bool { return e.Hidden || strings.HasPrefix(e.Name, ".") })
 	}
 	slices.SortFunc(entries, func(a, b files.Entry) int {
 		if a.Dir() != b.Dir() {
