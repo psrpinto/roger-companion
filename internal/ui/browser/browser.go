@@ -53,7 +53,7 @@ func (v *view) CreateRenderer() fyne.WidgetRenderer {
 // open opens the MPC's files, then shows them next to this device's.
 func (v *view) open(client *mpc.Client) {
 	go func() {
-		session, err := client.Files()
+		remote, err := client.Files()
 		if err != nil {
 			select {
 			case <-client.Done():
@@ -65,11 +65,7 @@ func (v *view) open(client *mpc.Client) {
 			}
 			return
 		}
-		go func() {
-			<-client.Done()
-			session.Close()
-		}()
-		do(func() { v.show(files.Local(), files.Remote(session)) })
+		do(func() { v.show(files.Local(), remote) })
 	}()
 }
 

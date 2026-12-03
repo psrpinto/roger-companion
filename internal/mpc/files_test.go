@@ -25,16 +25,15 @@ func TestFiles(t *testing.T) {
 	expect(t, changes, Connecting, nil)
 	client := expect(t, changes, Connected, nil)
 
-	files, err := client.Files()
+	f, err := client.Files()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer files.Close()
-	entries, err := files.ReadDir(dir)
+	entries, err := f.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 1 || entries[0].Name() != "Kit.xpj" {
+	if len(entries) != 1 || entries[0].Name != "Kit.xpj" {
 		t.Fatalf("listed %v, want Kit.xpj", entries)
 	}
 }
