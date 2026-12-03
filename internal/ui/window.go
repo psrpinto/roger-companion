@@ -20,6 +20,7 @@ import (
 	"github.com/psrpinto/roger-companion/internal/permission"
 	"github.com/psrpinto/roger-companion/internal/ui/browser"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
+	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 	"github.com/psrpinto/roger-companion/internal/ui/home"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
@@ -142,9 +143,10 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 		viewItems = append(viewItems, item)
 	}
 	viewItems = append(viewItems, fyne.NewMenuItemSeparator(), w.backItem)
-	// Esc only reaches the canvas while no widget has focus.
+	// Esc only reaches the canvas while no widget has focus. It dismisses
+	// a dialog first, as its Cancel button would.
 	w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
-		if e.Name == fyne.KeyEscape {
+		if e.Name == fyne.KeyEscape && !dialogs.DismissTop() {
 			w.goBack()
 		}
 	})

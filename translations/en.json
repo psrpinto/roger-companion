@@ -109,7 +109,6 @@
     "Ready to install": "Ready to install",
     "Release notes": "Release notes",
     "Rename": "Rename",
-    "Rename {{.Name}}": "Rename {{.Name}}",
     "Replace": "Replace",
     "Replace {{.Name}}?": "Replace {{.Name}}?",
     "Restart now": "Restart now",

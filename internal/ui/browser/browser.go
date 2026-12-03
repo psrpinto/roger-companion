@@ -14,6 +14,7 @@ import (
 
 	"github.com/psrpinto/roger-companion/internal/files"
 	"github.com/psrpinto/roger-companion/internal/mpc"
+	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 )
 
 // do runs f on the UI goroutine. Tests replace it.
@@ -156,7 +157,7 @@ func (v *view) copy(from *pane, path string, to *pane) {
 			}, windowOf(v))
 			confirm.SetConfirmText(lang.L("Replace"))
 			confirm.SetDismissText(lang.L("Cancel"))
-			confirm.Show()
+			dialogs.Show(confirm)
 		})
 	}()
 }

@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
+	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 )
 
 // rooted is this computer's files, starting in home.
@@ -342,17 +343,29 @@ func TestChanges(t *testing.T) {
 	h.show()
 	p := h.v.remote
 
-	// New folder: it's listed, selected.
+	// New folder: Create waits for a valid name, then it's listed,
+	// selected.
 	test.Tap(p.newFolder)
-	entry := find(h.w.Canvas().Overlays().Top(), func(*widget.Entry) bool { return true })
+	entry := find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true })
+	if !h.overlayButton(lang.L("Create")).Disabled() {
+		t.Error("Create enabled with no name")
+	}
+	entry.SetText("a/b")
+	problem := find(h.w.Canvas().Overlays().Top(), func(l *widget.Label) bool { return l.Text == lang.L("A name can't contain / or \\.") })
+	if problem == nil || !problem.Visible() || !h.overlayButton(lang.L("Create")).Disabled() {
+		t.Error("an invalid name isn't refused")
+	}
 	entry.SetText("Samples")
+	if problem.Visible() {
+		t.Error("the problem still shows for a valid name")
+	}
 	test.Tap(h.overlayButton(lang.L("Create")))
 	h.until(func() bool { e, ok := p.selection(); return ok && e.Name == "Samples" })
 
 	// Rename.
 	selectName(t, p, "Kit.xpj")
 	test.Tap(p.rename)
-	entry = find(h.w.Canvas().Overlays().Top(), func(*widget.Entry) bool { return true })
+	entry = find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true })
 	if entry.Text != "Kit.xpj" {
 		t.Errorf("rename starts with %q", entry.Text)
 	}
@@ -362,7 +375,7 @@ func TestChanges(t *testing.T) {
 
 	// Renaming onto something that exists says so.
 	test.Tap(p.rename)
-	find(h.w.Canvas().Overlays().Top(), func(*widget.Entry) bool { return true }).SetText("Samples")
+	find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true }).SetText("Samples")
 	test.Tap(h.overlayButton(lang.L("Rename")))
 	h.until(func() bool { return p.status.Visible() })
 	want := lang.L("Couldn't rename {{.Name}}.", map[string]any{"Name": "Drums.xpj"}) + " " + lang.L("Something with that name is already there.")
@@ -377,6 +390,32 @@ func TestChanges(t *testing.T) {
 	h.until(func() bool { return !slices.Contains(names(p), "Samples") })
 	if _, err := os.Stat(filepath.Join(h.remote, "Samples")); !os.IsNotExist(err) {
 		t.Errorf("Samples is still there: %v", err)
+	}
+}
+
+func TestEscCancels(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kit.xpj", "kit")
+	h.show()
+	p := h.v.remote
+	selectName(t, p, "Kit.xpj")
+
+	// The name's entry has the focus, so it takes Esc itself.
+	test.Tap(p.rename)
+	entry := find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true })
+	entry.SetText("Drums.xpj")
+	entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	if h.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("Esc didn't close the rename dialog")
+	}
+
+	// Confirmations have no focus: the window passes Esc on.
+	test.Tap(p.remove)
+	if !dialogs.DismissTop() || h.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("Esc didn't close the delete dialog")
+	}
+	if _, err := os.Stat(filepath.Join(h.remote, "Kit.xpj")); err != nil {
+		t.Errorf("Kit.xpj changed after Esc: %v", err)
 	}
 }
 

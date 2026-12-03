@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
+	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 )
 
@@ -355,7 +356,7 @@ func (p *pane) askRename() {
 	if !ok {
 		return
 	}
-	p.askName(lang.L("Rename {{.Name}}", map[string]any{"Name": e.Name}), lang.L("Rename"), e.Name, func(name string) {
+	p.askName(lang.L("Rename"), lang.L("Rename"), e.Name, func(name string) {
 		if name == e.Name {
 			return
 		}
@@ -383,25 +384,87 @@ func (p *pane) askDelete() {
 	confirm.SetConfirmText(lang.L("Delete"))
 	confirm.SetDismissText(lang.L("Cancel"))
 	confirm.SetConfirmImportance(widget.DangerImportance)
-	confirm.Show()
+	dialogs.Show(confirm)
 }
 
+// nameDialogWidth is the width of the dialog that asks for a name, which
+// fits most file names without scrolling.
+const nameDialogWidth = 480
+
 // askName asks for a name in a dialog titled title, filled with name, and
-// calls done with it once the user confirms with the button labelled confirm.
+// calls done with it once the user confirms with the button labelled confirm,
+// or presses Return. It's a dialog of its own rather than Fyne's form dialog,
+// whose label column and validation tick crowded the name.
 func (p *pane) askName(title, confirm, name string, done func(string)) {
-	entry := widget.NewEntry()
+	entry := newNameEntry()
 	entry.SetText(name)
-	entry.Validator = validName
-	form := dialog.NewForm(title, confirm, lang.L("Cancel"), []*widget.FormItem{widget.NewFormItem(lang.L("Name"), entry)}, func(ok bool) {
-		if ok {
+	problem := widget.NewLabel("")
+	problem.Wrapping = fyne.TextWrapWord
+	problem.Importance = widget.DangerImportance
+	problem.Hide()
+	ok := widget.NewButtonWithIcon(confirm, theme.ConfirmIcon(), nil)
+	ok.Importance = widget.HighImportance
+	// Fyne puts the buttons right under the content: space them out.
+	spaced := container.New(layout.NewCustomPaddedLayout(0, 2*theme.Padding(), 0, 0), container.NewVBox(entry, problem))
+	d := dialog.NewCustomWithoutButtons(title, spaced, windowOf(p))
+	resize := func() { d.Resize(fyne.NewSize(nameDialogWidth, d.MinSize().Height)) }
+	// An empty name only disables the button: saying "Type a name" before
+	// the user typed anything would be a scold.
+	// check shows whether text is a valid name, and says so.
+	check := func(text string) bool {
+		err := validName(text)
+		if err != nil && strings.TrimSpace(text) != "" {
+			problem.SetText(err.Error())
+			problem.Show()
+		} else {
+			problem.Hide()
+		}
+		if err != nil {
+			ok.Disable()
+		} else {
+			ok.Enable()
+		}
+		resize()
+		return err == nil
+	}
+	submit := func() {
+		if check(entry.Text) {
+			d.Hide()
 			done(strings.TrimSpace(entry.Text))
 		}
-	}, windowOf(p))
-	form.Resize(fyne.NewSize(360, form.MinSize().Height))
-	form.Show()
+	}
+	ok.OnTapped = submit
+	entry.OnSubmitted = func(string) { submit() }
+	entry.OnChanged = func(text string) { check(text) }
+	entry.onEscape = d.Hide
+	d.SetButtons([]fyne.CanvasObject{widget.NewButtonWithIcon(lang.L("Cancel"), theme.CancelIcon(), d.Hide), ok})
+	check(name)
+	dialogs.Show(d)
+	resize()
 	if c := fyne.CurrentApp().Driver().CanvasForObject(p); c != nil {
 		c.Focus(entry)
 	}
+}
+
+// nameEntry is the entry of the dialog that asks for a name. It has the
+// focus, so Esc reaches it rather than the window: it calls onEscape.
+type nameEntry struct {
+	widget.Entry
+	onEscape func()
+}
+
+func newNameEntry() *nameEntry {
+	e := &nameEntry{}
+	e.ExtendBaseWidget(e)
+	return e
+}
+
+func (e *nameEntry) TypedKey(k *fyne.KeyEvent) {
+	if k.Name == fyne.KeyEscape {
+		e.onEscape()
+		return
+	}
+	e.Entry.TypedKey(k)
 }
 
 // validName checks a name typed for a file or folder.
