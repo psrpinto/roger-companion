@@ -57,7 +57,7 @@ To start again, quit the app, run `mise run dev:reset-permissions` (it also rese
 
 ### Testing several devices
 
-On macOS, with Docker running, `mise run dev:virtual-mpcs` runs virtual MPCs (3 by default, up to 9) that the app finds and pairs like real ones. It asks for your password. Press Ctrl-C to stop them.
+On macOS, with Docker running, `mise run dev:virtual-mpcs` runs virtual MPCs (3 by default, up to 9) that the app finds and pairs like real ones. Their storage is mounted like an MPC's, with a USB drive, SAMPLES, plugged in; it starts empty on each run. It asks for your password. Press Ctrl-C to stop them.
 
 To change one's state, from another terminal, run `mise run dev:virtual-mpcs:set <n> <state>`:
 

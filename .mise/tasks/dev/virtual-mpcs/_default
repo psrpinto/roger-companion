@@ -26,6 +26,13 @@ added=()
 pids=()
 pf_token=
 
+# Removes the volumes of the virtual MPC named $1, so each run starts afresh.
+remove_volumes() {
+  for volume in internal sd synths content usb; do
+    docker volume rm -f "$1-$volume" >/dev/null 2>&1 || true
+  done
+}
+
 cleanup() {
   trap - EXIT INT TERM
   echo
@@ -36,6 +43,7 @@ cleanup() {
   done
   for n in $(seq 1 "$count"); do
     docker rm -f "virtual-mpc-$n" >/dev/null 2>&1 || true
+    remove_volumes "virtual-mpc-$n"
   done
   sudo pfctl -q -a "$anchor" -F all 2>/dev/null || true
   # Disables pf only if nothing else enabled it.
@@ -73,8 +81,20 @@ for n in $(seq 1 "$count"); do
 
   # Not --rm: turning a virtual MPC off stops its container, and on starts it again.
   docker rm -f "$name" >/dev/null 2>&1 || true
-  # On loopback only, where pf sends $ip's port 22.
-  docker run -d --init --name "$name" --hostname "$name" -p "127.0.0.1:$((2200 + n)):22" "$image" >/dev/null
+  remove_volumes "$name"
+  # On loopback only, where pf sends $ip's port 22. Storage is mounted as on
+  # an MPC: each partition at both of its paths, factory content read-only,
+  # and SAMPLES as a USB drive plugged in, at /media/<label>. Each is a volume,
+  # which Docker fills from the image's folder at the path when it's new, and
+  # which keeps its files while the virtual MPC is off.
+  docker run -d --init --name "$name" --hostname "$name" -p "127.0.0.1:$((2200 + n)):22" \
+    --tmpfs /media \
+    -v "$name-internal:/data" -v "$name-internal:/media/az01-internal" \
+    -v "$name-sd:/sdcard" -v "$name-sd:/media/az01-internal-sd" \
+    -v "$name-synths:/synths:ro" -v "$name-synths:/media/acvs-synths:ro" \
+    -v "$name-content:/media/acvs-content:ro" \
+    -v "$name-usb:/media/SAMPLES" \
+    "$image" >/dev/null
 
   dns-sd -P "$instance" _inmusic-device._tcp local 51000 "$name.local" "$ip" \
     "device-name=$model  $serial" \
