@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -292,6 +293,54 @@ func TestCopy(t *testing.T) {
 	test.Tap(h.v.remote.copy)
 	h.idle()
 	h.until(func() bool { return slices.Contains(names(h.v.local), "Song.wav") })
+	if h.v.queue.card.Visible() {
+		t.Error("quick copies showed")
+	}
+}
+
+// held is rooted, but its copies wait for release before they write.
+type held struct {
+	rooted
+	release chan struct{}
+}
+
+func (h held) Create(name string) (io.WriteCloser, error) {
+	<-h.release
+	return h.rooted.Create(name)
+}
+
+// TestQueueShows checks that a slow copy shows on the card, over the MPC's
+// files, until it has shown for minShown.
+func TestQueueShows(t *testing.T) {
+	defer func(d, m time.Duration) { showDelay, minShown = d, m }(showDelay, minShown)
+	showDelay, minShown = 0, 50*time.Millisecond
+	h := newHarness(t)
+	write(t, h.local, "Song.wav", "song")
+	release := make(chan struct{})
+	h.v.show(rooted{files.Local(), h.local}, held{rooted{files.Local(), h.remote}, release})
+	h.until(func() bool { return h.v.local.dir != "" && h.v.remote.dir != "" })
+	q := h.v.queue
+
+	selectName(t, h.v.local, "Song.wav")
+	test.Tap(h.v.local.copy)
+	h.until(q.card.Visible)
+	if !q.running.Visible() || q.failed.Visible() {
+		t.Error("the copy under way doesn't show alone")
+	}
+	list := h.v.remote.list
+	if pos, size := q.card.Position(), q.card.Size(); pos.X+size.Width > list.Size().Width || pos.Y+size.Height > list.Size().Height {
+		t.Errorf("the card, at %v sized %v, isn't over the list, sized %v", pos, size, list.Size())
+	}
+
+	close(release)
+	h.idle()
+	if !q.card.Visible() {
+		t.Error("the card hid before minShown")
+	}
+	h.until(func() bool { return !q.card.Visible() })
+	if read(t, h.remote, "Song.wav") != "song" {
+		t.Error("Song.wav wasn't copied")
+	}
 }
 
 func TestCopyReplaces(t *testing.T) {
@@ -321,7 +370,7 @@ func TestCopyFails(t *testing.T) {
 	}
 	test.Tap(h.v.local.copy)
 	h.idle()
-	h.until(func() bool { return h.v.queue.failed.Visible() })
+	h.until(func() bool { return h.v.queue.failed.Visible() && h.v.queue.card.Visible() })
 	want := lang.L("Couldn't copy {{.Name}} to {{.Place}}.", map[string]any{"Name": "Kit.xpj", "Place": lang.L("the MPC")}) + " " + lang.L("It isn't there any more.")
 	if h.v.queue.problem.Text != want {
 		t.Errorf("problem %q, want %q", h.v.queue.problem.Text, want)

@@ -24,7 +24,7 @@ func Icon() fyne.Resource {
 }
 
 // view shows this device's files and the MPC's side by side, and the copies
-// between them under both.
+// between them over the MPC's.
 type view struct {
 	widget.BaseWidget
 	body *fyne.Container
@@ -94,8 +94,10 @@ func (v *view) show(local, remote files.FS) {
 	v.local.other, v.remote.other = v.remote, v.local
 	v.local.onCopy = func(path string) { v.copy(v.local, path, v.remote) }
 	v.remote.onCopy = func(path string) { v.copy(v.remote, path, v.local) }
+	// The copies show over the MPC's files, above its buttons.
+	v.remote.listing.Add(v.queue.view)
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
-	v.body.Objects = []fyne.CanvasObject{container.NewBorder(nil, container.NewPadded(v.queue.view), nil, nil, split)}
+	v.body.Objects = []fyne.CanvasObject{split}
 	v.body.Refresh()
 	v.local.start()
 	v.remote.start()

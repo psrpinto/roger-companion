@@ -7,6 +7,8 @@ import (
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"github.com/psrpinto/roger-companion/internal/ui/popup"
 )
 
 // overlay dims the view under it and shows content on a card in its middle,
@@ -39,24 +41,21 @@ func (*overlay) MouseOut()                        {}
 
 func (o *overlay) CreateRenderer() fyne.WidgetRenderer {
 	backdrop := canvas.NewRectangle(nil)
-	card := canvas.NewRectangle(nil)
-	popUp := container.NewStack(card, container.NewPadded(container.NewPadded(o.content)))
 	r := &overlayRenderer{
-		WidgetRenderer: widget.NewSimpleRenderer(container.NewStack(backdrop, container.NewCenter(popUp))),
+		WidgetRenderer: widget.NewSimpleRenderer(container.NewStack(backdrop, container.NewCenter(popup.NewCard(o.content)))),
 		overlay:        o,
 		backdrop:       backdrop,
-		card:           card,
 	}
 	r.applyTheme()
 	return r
 }
 
 // overlayRenderer lays the overlay out as a simple renderer does, and applies
-// the theme's colours to the backdrop and the card on each refresh.
+// the theme's colour to the backdrop on each refresh.
 type overlayRenderer struct {
 	fyne.WidgetRenderer
-	overlay        *overlay
-	backdrop, card *canvas.Rectangle
+	overlay  *overlay
+	backdrop *canvas.Rectangle
 }
 
 func (r *overlayRenderer) Refresh() {
@@ -64,15 +63,10 @@ func (r *overlayRenderer) Refresh() {
 	r.WidgetRenderer.Refresh()
 }
 
-// applyTheme colours the overlay as Fyne colours a modal pop-up.
+// applyTheme dims the view as Fyne dims it under a modal pop-up.
 func (r *overlayRenderer) applyTheme() {
 	th := r.overlay.Theme()
 	v := fyne.CurrentApp().Settings().ThemeVariant()
 	r.backdrop.FillColor = th.Color(theme.ColorNameShadow, v)
 	r.backdrop.Refresh()
-	r.card.FillColor = th.Color(theme.ColorNameOverlayBackground, v)
-	r.card.StrokeColor = th.Color(theme.ColorNameSeparator, v)
-	r.card.StrokeWidth = 1
-	r.card.CornerRadius = th.Size(theme.SizeNamePopupRadius)
-	r.card.Refresh()
 }

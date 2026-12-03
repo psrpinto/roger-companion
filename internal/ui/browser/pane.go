@@ -50,6 +50,8 @@ type pane struct {
 	loads int
 
 	content fyne.CanvasObject
+	// listing holds the list, and what shows over it.
+	listing *fyne.Container
 	list    *fileList
 	crumbs  *breadcrumbs
 	status  *widget.Label
@@ -140,7 +142,8 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		p.copy.IconPlacement = widget.ButtonIconTrailingText
 		actions = container.NewHBox(edits, layout.NewSpacer(), p.copy)
 	}
-	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, container.NewStack(p.list, p.refusal))
+	p.listing = container.NewStack(p.list, p.refusal)
+	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, p.listing)
 	p.updateActions()
 	return p
 }

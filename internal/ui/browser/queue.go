@@ -2,15 +2,30 @@ package browser
 
 import (
 	"context"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
+	"github.com/psrpinto/roger-companion/internal/ui/popup"
 )
+
+var (
+	// showDelay is how long the queue copies before it shows, so a quick
+	// copy doesn't flash it. Tests replace it.
+	showDelay = time.Second
+	// minShown is how long the copies show at least, so a copy that ends
+	// just after they show doesn't flash them either. Tests replace it.
+	minShown = time.Second
+)
+
+// cardWidth is the widest the queue's card gets.
+const cardWidth = 360
 
 // job is a copy waiting or under way.
 type job struct {
@@ -25,13 +40,24 @@ func (j job) name() string {
 	return j.from.fs.Base(j.path)
 }
 
-// queue copies one thing at a time, and shows how far it has got under the
-// panes, with the copies waiting. It's only used on the UI goroutine.
+// queue copies one thing at a time. Once it has been copying for showDelay,
+// or a copy failed, it shows on a card in the corner of the view it's in:
+// the copy under way, the copies waiting and the last problem. It's only
+// used on the UI goroutine.
 type queue struct {
+	// view holds the card, in its bottom trailing corner.
 	view    *fyne.Container
+	card    *popup.Card
 	waiting []job
 	// cancel stops the copy under way, or is nil.
 	cancel context.CancelFunc
+	// busy is set from the first copy started until no more are waiting, and
+	// round counts those stretches.
+	busy  bool
+	round int
+	// shown is set while the copies under way show, since shownAt.
+	shown   bool
+	shownAt time.Time
 
 	running       *fyne.Container
 	title, detail *widget.Label
@@ -50,17 +76,51 @@ func newQueue() *queue {
 		problem: widget.NewLabel(""),
 	}
 	q.title.Truncation = fyne.TextTruncateEllipsis
+	q.detail.Truncation = fyne.TextTruncateEllipsis
 	q.problem.Wrapping = fyne.TextWrapWord
 	q.problem.Importance = widget.DangerImportance
+	// Labels inset their text by the inner padding, so the bar and the
+	// buttons' backgrounds are inset as much from the card's edges: every
+	// edge in the card is the same distance from the card's. The bar has it
+	// below it too, so Cancel is as far from it as the title's text is.
 	cancel := widget.NewButton(lang.L("Cancel"), q.stop)
-	q.running = container.NewBorder(nil, nil, nil, cancel, container.NewVBox(q.title, q.bar, q.detail))
-	dismiss := widget.NewButtonWithIcon("", theme.CancelIcon(), func() { q.failed.Hide() })
+	cancel.Importance = widget.LowImportance
+	inner := theme.InnerPadding()
+	bar := container.New(layout.NewCustomPaddedLayout(0, inner, inner, inner), q.bar)
+	cancelInset := container.New(layout.NewCustomPaddedLayout(0, inner, 0, inner), cancel)
+	q.running = container.NewVBox(q.title, bar, container.NewBorder(nil, nil, nil, cancelInset, q.detail))
+	dismiss := widget.NewButtonWithIcon("", theme.CancelIcon(), q.dismiss)
 	dismiss.Importance = widget.LowImportance
-	q.failed = container.NewBorder(nil, nil, nil, dismiss, q.problem)
+	// The × stays level with the problem's first line.
+	dismissInset := container.New(layout.NewCustomPaddedLayout(0, 0, 0, inner), dismiss)
+	q.failed = container.NewBorder(nil, nil, nil, container.NewVBox(dismissInset), q.problem)
 	q.running.Hide()
 	q.failed.Hide()
-	q.view = container.NewVBox(q.failed, q.running)
+	q.card = popup.NewCard(container.NewVBox(q.failed, q.running))
+	q.card.Hide()
+	q.view = container.New(corner{}, q.card)
 	return q
+}
+
+// corner lays its object out in its bottom trailing corner, lined up with
+// its trailing edge and the padding above its bottom, cardWidth wide at most
+// and as tall as it needs.
+type corner struct{}
+
+func (corner) Layout(objects []fyne.CanvasObject, size fyne.Size) {
+	pad := theme.Padding()
+	for _, o := range objects {
+		width := min(cardWidth, size.Width)
+		// A wrapped label's height depends on its width, so the object is
+		// given its width before its height is read.
+		o.Resize(fyne.NewSize(width, o.MinSize().Height))
+		o.Resize(fyne.NewSize(width, o.MinSize().Height))
+		o.Move(fyne.NewPos(size.Width-width, size.Height-pad-o.Size().Height))
+	}
+}
+
+func (corner) MinSize([]fyne.CanvasObject) fyne.Size {
+	return fyne.Size{}
 }
 
 // add copies j once the copies before it are done.
@@ -76,8 +136,21 @@ func (q *queue) add(j job) {
 // next starts the next copy waiting, if there's one.
 func (q *queue) next() {
 	if len(q.waiting) == 0 {
-		q.running.Hide()
+		q.busy = false
+		q.unshow()
 		return
+	}
+	if !q.busy {
+		q.busy = true
+		q.round++
+		round := q.round
+		after(showDelay, func() {
+			if q.busy && q.round == round && !q.shown {
+				q.shown = true
+				q.shownAt = time.Now()
+				q.render()
+			}
+		})
 	}
 	j := q.waiting[0]
 	q.waiting = q.waiting[1:]
@@ -87,7 +160,6 @@ func (q *queue) next() {
 	q.bar.SetValue(0)
 	q.sizes = ""
 	q.showDetail()
-	q.running.Show()
 	go func() {
 		err := files.Copy(ctx, j.from.fs, j.path, j.to.fs, j.dir, func(p files.Progress) {
 			do(func() { q.progress(p) })
@@ -143,6 +215,45 @@ func (q *queue) done(j job, err error) {
 		j.to.load(j.dir, j.name())
 	}
 	q.next()
+	q.render()
+}
+
+// unshow stops showing the copies once they have shown for minShown, unless
+// more have started by then.
+func (q *queue) unshow() {
+	if !q.shown {
+		return
+	}
+	after(minShown-time.Since(q.shownAt), func() {
+		if !q.busy {
+			q.shown = false
+			q.render()
+		}
+	})
+}
+
+// render shows the card while the copies show or a copy failed, with the
+// copy under way while they show, and the problem while one failed.
+func (q *queue) render() {
+	if q.shown {
+		q.running.Show()
+	} else {
+		q.running.Hide()
+	}
+	if q.shown || q.failed.Visible() {
+		q.card.Show()
+	} else {
+		q.card.Hide()
+	}
+	// The card's height changes with what it shows.
+	q.view.Refresh()
+}
+
+// dismiss hides the last problem.
+func (q *queue) dismiss() {
+	q.failed.Hide()
+	q.problem.SetText("")
+	q.render()
 }
 
 // stop cancels the copy under way and those waiting.
@@ -151,4 +262,9 @@ func (q *queue) stop() {
 	if q.cancel != nil {
 		q.cancel()
 	}
+}
+
+// after runs f on the UI goroutine once d has passed.
+func after(d time.Duration, f func()) {
+	time.AfterFunc(d, func() { do(f) })
 }
