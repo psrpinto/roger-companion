@@ -17,22 +17,29 @@ type crumb struct {
 }
 
 // breadcrumbs shows the path of the folder a pane shows: a button for each
-// folder above it, which opens it, then the folder itself. When they don't
-// fit, the first ones fold into a … button that lists them in a menu.
+// folder above it, which opens it, then the folder itself. The first crumb
+// can be a menu instead, of the places a pane offers. When they don't fit,
+// the crumbs after the first fold into a … button that lists them in a menu;
+// the first ones too, unless the first is the places menu, which stays.
 type breadcrumbs struct {
 	widget.BaseWidget
 	onOpen func(path string)
 	// The rest is only used on the UI goroutine.
 	crumbs []crumb
-	// more lists the folded crumbs, the first `folded` ones.
+	// menu, if set, is shown by the first crumb.
+	menu *fyne.Menu
+	// more lists the folded crumbs: `folded` of them, after the first if
+	// it's the places menu.
 	more   *widget.Button
 	folded int
-	// buttons open the crumbs above the folder shown, and seps go before
-	// each crumb but the first, and after more.
-	buttons []*widget.Button
-	seps    []*widget.Label
+	// items show the crumbs, one each: a button for those above the folder
+	// shown, then current, unless the first is also the folder shown and
+	// the places menu.
+	items   []fyne.CanvasObject
 	current *widget.Label
-	box     *fyne.Container
+	// seps go between the items shown, as many as needed.
+	seps []*widget.Label
+	box  *fyne.Container
 }
 
 // newBreadcrumbs returns breadcrumbs that call onOpen with a crumb's path when
@@ -40,12 +47,12 @@ type breadcrumbs struct {
 func newBreadcrumbs(onOpen func(path string)) *breadcrumbs {
 	b := &breadcrumbs{onOpen: onOpen}
 	b.ExtendBaseWidget(b)
-	b.more = widget.NewButton("…", b.showFolded)
+	b.more = widget.NewButton("…", func() { b.showMenu(b.more, b.foldedMenu()) })
 	b.more.Importance = widget.LowImportance
 	b.current = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	b.current.Truncation = fyne.TextTruncateEllipsis
 	b.box = container.New(&crumbsLayout{b})
-	b.set(nil)
+	b.set(nil, nil)
 	return b
 }
 
@@ -53,30 +60,39 @@ func (b *breadcrumbs) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(b.box)
 }
 
-// set shows crumbs, the last of them the folder shown.
-func (b *breadcrumbs) set(crumbs []crumb) {
-	b.crumbs = crumbs
-	b.buttons, b.seps = nil, nil
-	objects := []fyne.CanvasObject{b.more, newSep()}
-	for i, c := range crumbs {
-		if i > 0 {
-			sep := newSep()
-			b.seps = append(b.seps, sep)
-			objects = append(objects, sep)
-		}
-		if i == len(crumbs)-1 {
-			break
-		}
-		button := widget.NewButtonWithIcon(c.name, c.icon, func() { b.onOpen(c.path) })
-		button.Importance = widget.LowImportance
-		b.buttons = append(b.buttons, button)
-		objects = append(objects, button)
-	}
+// set shows crumbs, the last of them the folder shown. If menu isn't nil, the
+// first crumb shows it instead of opening its folder.
+func (b *breadcrumbs) set(crumbs []crumb, menu *fyne.Menu) {
+	b.crumbs, b.menu = crumbs, menu
+	b.items, b.seps = nil, nil
 	b.current.SetText("")
-	if len(crumbs) > 0 {
-		b.current.SetText(crumbs[len(crumbs)-1].name)
+	for i, c := range crumbs {
+		b.seps = append(b.seps, newSep())
+		switch {
+		case i == 0 && menu != nil:
+			button := widget.NewButtonWithIcon(c.name, theme.MenuDropDownIcon(), nil)
+			button.IconPlacement = widget.ButtonIconTrailingText
+			button.Importance = widget.LowImportance
+			button.OnTapped = func() { b.showMenu(button, menu) }
+			b.items = append(b.items, button)
+		case i == len(crumbs)-1:
+			b.current.SetText(c.name)
+			b.items = append(b.items, b.current)
+		default:
+			button := widget.NewButtonWithIcon(c.name, c.icon, func() { b.onOpen(c.path) })
+			button.Importance = widget.LowImportance
+			b.items = append(b.items, button)
+		}
 	}
-	objects = append(objects, b.current)
+	objects := []fyne.CanvasObject{b.more, b.current}
+	for _, s := range b.seps {
+		objects = append(objects, s)
+	}
+	for _, o := range b.items {
+		if o != b.current {
+			objects = append(objects, o)
+		}
+	}
 	b.box.Objects = objects
 	b.box.Refresh()
 }
@@ -90,19 +106,33 @@ func (b *breadcrumbs) names() []string {
 	return names
 }
 
-// showFolded shows the folded crumbs in a menu under the … button.
-func (b *breadcrumbs) showFolded() {
+// pinned returns how many crumbs at the start never fold: the places menu.
+func (b *breadcrumbs) pinned() int {
+	if b.menu != nil && len(b.crumbs) > 0 {
+		return 1
+	}
+	return 0
+}
+
+// foldedMenu returns a menu of the folded crumbs.
+func (b *breadcrumbs) foldedMenu() *fyne.Menu {
+	start := b.pinned()
 	items := make([]*fyne.MenuItem, b.folded)
-	for i, c := range b.crumbs[:b.folded] {
+	for i, c := range b.crumbs[start : start+b.folded] {
 		items[i] = fyne.NewMenuItem(c.name, func() { b.onOpen(c.path) })
 		items[i].Icon = c.icon
 	}
-	c := fyne.CurrentApp().Driver().CanvasForObject(b.more)
+	return fyne.NewMenu("", items...)
+}
+
+// showMenu shows menu under button.
+func (b *breadcrumbs) showMenu(button *widget.Button, menu *fyne.Menu) {
+	c := fyne.CurrentApp().Driver().CanvasForObject(button)
 	if c == nil {
 		return
 	}
-	pos := fyne.CurrentApp().Driver().AbsolutePositionForObject(b.more).AddXY(0, b.more.Size().Height)
-	widget.ShowPopUpMenuAtPosition(fyne.NewMenu("", items...), c, pos)
+	pos := fyne.CurrentApp().Driver().AbsolutePositionForObject(button).AddXY(0, button.Size().Height)
+	widget.ShowPopUpMenuAtPosition(menu, c, pos)
 }
 
 func newSep() *widget.Label {
@@ -111,85 +141,91 @@ func newSep() *widget.Label {
 	return sep
 }
 
-// crumbsLayout lays out breadcrumbs in a row, folding the first crumbs into
-// the … button when they don't all fit.
+// crumbsLayout lays out breadcrumbs in a row, folding crumbs into the …
+// button when they don't all fit.
 type crumbsLayout struct {
 	b *breadcrumbs
 }
 
 func (l *crumbsLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 	b := l.b
-	n := len(b.crumbs)
+	n := len(b.items)
 	if n == 0 {
 		for _, o := range b.box.Objects {
-			o.Hide()
+			show(o, false)
 		}
 		return
 	}
-	moreSep := b.box.Objects[1]
-	sepWidth := moreSep.MinSize().Width
-	// The folder shown at its full width, which its truncated label's
-	// minimum isn't.
-	current := fyne.MeasureText(b.current.Text, theme.TextSize(), b.current.TextStyle).Width + 2*theme.InnerPadding()
-	width := func(folded int) float32 {
-		w := current
-		for i := folded; i < n-1; i++ {
-			w += b.buttons[i].MinSize().Width + sepWidth
+	pinned := b.pinned()
+	sepWidth := b.seps[0].MinSize().Width
+	widthOf := func(o fyne.CanvasObject) float32 {
+		if o == b.current {
+			// Its full width, which its truncated label's minimum isn't.
+			return fyne.MeasureText(b.current.Text, theme.TextSize(), b.current.TextStyle).Width + 2*theme.InnerPadding()
 		}
+		return o.MinSize().Width
+	}
+	// shown returns the objects shown with folded crumbs folded.
+	shown := func(folded int) []fyne.CanvasObject {
+		objects := append([]fyne.CanvasObject{}, b.items[:pinned]...)
 		if folded > 0 {
-			w += b.more.MinSize().Width + sepWidth
+			objects = append(objects, b.more)
+		}
+		return append(objects, b.items[pinned+folded:]...)
+	}
+	width := func(objects []fyne.CanvasObject) float32 {
+		w := sepWidth * float32(len(objects)-1)
+		for _, o := range objects {
+			w += widthOf(o)
 		}
 		return w
 	}
 	// Fold as few as fit; the folder shown always stays, truncated if it
 	// has to be.
 	b.folded = 0
-	for b.folded < n-1 && width(b.folded) > size.Width {
+	for b.folded < n-1-pinned && width(shown(b.folded)) > size.Width {
 		b.folded++
 	}
 
+	objects := shown(b.folded)
+	visible := map[fyne.CanvasObject]bool{}
+	for i, o := range objects {
+		visible[o] = true
+		if i > 0 {
+			visible[b.seps[i-1]] = true
+		}
+	}
+	for _, o := range b.box.Objects {
+		show(o, visible[o])
+	}
 	x := float32(0)
 	place := func(o fyne.CanvasObject, w float32) {
-		show(o, true)
 		h := o.MinSize().Height
 		o.Move(fyne.NewPos(x, (size.Height-h)/2))
 		o.Resize(fyne.NewSize(w, h))
 		x += w
 	}
-	show(b.more, b.folded > 0)
-	show(moreSep, b.folded > 0)
-	if b.folded > 0 {
-		place(b.more, b.more.MinSize().Width)
-		place(moreSep, sepWidth)
-	}
-	for i := 0; i < n-1; i++ {
-		visible := i >= b.folded
-		show(b.buttons[i], visible)
+	for i, o := range objects {
 		if i > 0 {
-			show(b.seps[i-1], visible && i > b.folded)
-		}
-		if !visible {
-			continue
-		}
-		if i > b.folded {
 			place(b.seps[i-1], sepWidth)
 		}
-		place(b.buttons[i], b.buttons[i].MinSize().Width)
-	}
-	// With every crumb above folded, more's separator goes before it.
-	if n > 1 {
-		show(b.seps[n-2], b.folded < n-1)
-		if b.folded < n-1 {
-			place(b.seps[n-2], sepWidth)
+		w := widthOf(o)
+		if o == b.current {
+			w = max(0, size.Width-x)
 		}
+		place(o, w)
 	}
-	place(b.current, max(0, size.Width-x))
 }
 
 func (l *crumbsLayout) MinSize([]fyne.CanvasObject) fyne.Size {
 	b := l.b
 	h := max(b.more.MinSize().Height, b.current.MinSize().Height)
-	return fyne.NewSize(b.more.MinSize().Width+b.box.Objects[1].MinSize().Width+b.current.MinSize().Width, h)
+	sep := newSep().MinSize().Width
+	w := b.more.MinSize().Width + sep + b.current.MinSize().Width
+	if b.pinned() > 0 {
+		w += b.items[0].MinSize().Width + sep
+	}
+	return fyne.NewSize(w, h)
 }
 
 // show shows or hides o, only when that changes it.

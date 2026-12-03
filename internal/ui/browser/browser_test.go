@@ -76,9 +76,9 @@ func newHarness(t *testing.T) *harness {
 		if h.noPlaces {
 			return nil
 		}
-		places := []place{{"Internal storage", h.remote}, {"BACKUP", h.drive}}
+		places := []place{{name: "Internal storage", path: h.remote}, {name: "BACKUP", path: h.drive}}
 		if system {
-			places = append(places, place{"Whole system", "/"})
+			places = append(places, place{name: "Whole system", path: "/"})
 		}
 		return places
 	}}
@@ -456,6 +456,33 @@ func TestFormatSize(t *testing.T) {
 	}
 }
 
+// places returns the names of the places p's menu offers, and the one
+// checked.
+func places(p *pane) (names []string, checked string) {
+	if p.crumbs.menu == nil {
+		return nil, ""
+	}
+	for _, item := range p.crumbs.menu.Items {
+		names = append(names, item.Label)
+		if item.Checked {
+			checked = item.Label
+		}
+	}
+	return names, checked
+}
+
+// choosePlace chooses the place named name in p's menu.
+func choosePlace(t *testing.T, p *pane, name string) {
+	t.Helper()
+	for _, item := range p.crumbs.menu.Items {
+		if item.Label == name {
+			item.Action()
+			return
+		}
+	}
+	t.Fatalf("no place %q", name)
+}
+
 func TestPlaces(t *testing.T) {
 	h := newHarness(t)
 	write(t, h.remote, "Project/Kit.xpj", "kit")
@@ -466,8 +493,8 @@ func TestPlaces(t *testing.T) {
 
 	// The pane starts in the first place, without hidden files, and can't go
 	// above it.
-	if p.dir != h.remote || p.placeMenu.Selected != "Internal storage" {
-		t.Fatalf("started in %s (%q)", p.dir, p.placeMenu.Selected)
+	if all, checked := places(p); p.dir != h.remote || !slices.Equal(all, []string{"Internal storage", "BACKUP"}) || checked != "Internal storage" {
+		t.Fatalf("started in %s, places %v (%q)", p.dir, all, checked)
 	}
 	if got := names(p); !slices.Equal(got, []string{"Project"}) {
 		t.Errorf("listed %v", got)
@@ -477,29 +504,45 @@ func TestPlaces(t *testing.T) {
 	}
 	p.open(0)
 	h.until(func() bool { return p.dir == filepath.Join(h.remote, "Project") })
-	if p.up.Disabled() || p.placeMenu.Selected != "Internal storage" {
-		t.Errorf("in a folder of a place: Up disabled %v, place %q", p.up.Disabled(), p.placeMenu.Selected)
+	if _, checked := places(p); p.up.Disabled() || checked != "Internal storage" {
+		t.Errorf("in a folder of a place: Up disabled %v, place %q", p.up.Disabled(), checked)
 	}
 
+	// The breadcrumbs start at the place, by its name, which shows the menu.
+	if got := p.crumbs.names(); !slices.Equal(got, []string{"Internal storage", "Project"}) {
+		t.Errorf("breadcrumbs %v in Project", got)
+	}
+	test.Tap(p.crumbs.items[0].(*widget.Button))
+	if find(h.w.Canvas().Overlays().Top(), func(*widget.PopUpMenu) bool { return true }) == nil {
+		t.Fatal("the place shows no menu")
+	}
+	h.w.Canvas().Overlays().Top().Hide()
+
 	// The menu goes to another place.
-	p.placeMenu.SetSelected("BACKUP")
+	choosePlace(t, p, "BACKUP")
 	h.until(func() bool { return p.dir == h.drive })
 	if got := names(p); !slices.Equal(got, []string{"Backup.xpj"}) {
 		t.Errorf("listed %v on the drive", got)
 	}
-
-	// The breadcrumbs start at the place, by its name.
 	if got := p.crumbs.names(); !slices.Equal(got, []string{"BACKUP"}) {
 		t.Errorf("breadcrumbs %v at the top of the drive", got)
 	}
-	p.placeMenu.SetSelected("Internal storage")
+
+	// Choosing the place shown goes to its top.
+	choosePlace(t, p, "Internal storage")
 	h.until(func() bool { return p.dir == h.remote })
 	p.open(0)
 	h.until(func() bool { return p.dir == filepath.Join(h.remote, "Project") })
-	if got := p.crumbs.names(); !slices.Equal(got, []string{"Internal storage", "Project"}) {
-		t.Errorf("breadcrumbs %v in Project", got)
-	}
-	test.Tap(p.crumbs.buttons[0])
+	choosePlace(t, p, "Internal storage")
+	h.until(func() bool { return p.dir == h.remote })
+
+	// With a single place, its crumb opens it, with no menu.
+	h.v.placesOf = func(files.FS, bool) []place { return []place{{name: "Internal storage", path: h.remote}} }
+	p.open(0)
+	h.until(func() bool { return p.dir == filepath.Join(h.remote, "Project") })
+	p.reload()
+	h.until(func() bool { return len(p.roots) == 1 && p.crumbs.menu == nil })
+	test.Tap(p.crumbs.items[0].(*widget.Button))
 	h.until(func() bool { return p.dir == h.remote })
 }
 
@@ -518,14 +561,14 @@ func TestBreadcrumbs(t *testing.T) {
 	var opened string
 	b := newBreadcrumbs(func(dir string) { opened = dir })
 	b.set([]crumb{{name: "", icon: theme.ComputerIcon(), path: "/"}, {name: "Users", path: "/Users"}, {name: "someone", path: "/Users/someone"},
-		{name: "Music", path: "/Users/someone/Music"}, {name: "Samples", path: "/Users/someone/Music/Samples"}})
+		{name: "Music", path: "/Users/someone/Music"}, {name: "Samples", path: "/Users/someone/Music/Samples"}}, nil)
 	w := test.NewTempWindow(t, b)
 	w.Resize(fyne.NewSize(1000, 60))
 	if b.folded != 0 || b.more.Visible() {
 		t.Errorf("%d folded with room for all", b.folded)
 	}
 	w.Resize(fyne.NewSize(b.MinSize().Width+120, 60))
-	if b.folded == 0 || !b.more.Visible() || !b.current.Visible() || b.buttons[0].Visible() {
+	if b.folded == 0 || !b.more.Visible() || !b.current.Visible() || b.items[0].Visible() {
 		t.Fatalf("%d folded when narrow; … shown: %v", b.folded, b.more.Visible())
 	}
 	test.Tap(b.more)
@@ -536,6 +579,18 @@ func TestBreadcrumbs(t *testing.T) {
 	b.onOpen(b.crumbs[0].path)
 	if opened != "/" {
 		t.Errorf("opened %q", opened)
+	}
+	w.Canvas().Overlays().Top().Hide()
+
+	// A places menu on the first crumb stays; the crumbs after it fold.
+	b.set([]crumb{{name: "Internal storage", path: "/sdcard"}, {name: "Projects", path: "/sdcard/Projects"}, {name: "Drums", path: "/sdcard/Projects/Drums"},
+		{name: "Kits", path: "/sdcard/Projects/Drums/Kits"}}, fyne.NewMenu("", fyne.NewMenuItem("Internal storage", nil)))
+	w.Resize(fyne.NewSize(b.MinSize().Width+40, 60))
+	if b.folded == 0 || !b.items[0].Visible() || !b.more.Visible() || b.items[1].Visible() {
+		t.Fatalf("%d folded after the places menu; menu shown: %v", b.folded, b.items[0].Visible())
+	}
+	if got := b.foldedMenu().Items[0].Label; got != "Projects" {
+		t.Errorf("… lists %q first", got)
 	}
 }
 
@@ -548,13 +603,13 @@ func TestSystemFiles(t *testing.T) {
 	fyne.CurrentApp().Preferences().SetBool(systemFilesKey, true)
 	h.v.Shown()
 	h.until(func() bool { return slices.Contains(names(p), ".hidden") })
-	if p.up.Disabled() || !slices.Contains(p.placeMenu.Options, "Whole system") {
-		t.Fatalf("with system files: Up disabled %v, places %v", p.up.Disabled(), p.placeMenu.Options)
+	if all, _ := places(p); p.up.Disabled() || !slices.Contains(all, "Whole system") {
+		t.Fatalf("with system files: Up disabled %v, places %v", p.up.Disabled(), all)
 	}
 	test.Tap(p.up)
 	h.until(func() bool { return p.dir == filepath.Dir(h.remote) })
-	if p.placeMenu.Selected != "Whole system" {
-		t.Errorf("place %q above the internal storage", p.placeMenu.Selected)
+	if _, checked := places(p); checked != "Whole system" {
+		t.Errorf("place %q above the internal storage", checked)
 	}
 
 	// Turned off again, the pane goes back to the first place.

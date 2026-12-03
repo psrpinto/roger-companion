@@ -19,17 +19,17 @@ type place struct {
 func mpcPlaces(f files.FS, system bool) []place {
 	var places []place
 	if e, err := f.Stat(files.InternalStorage); err == nil && e.Dir() {
-		places = append(places, place{lang.L("Internal storage"), files.InternalStorage})
+		places = append(places, place{name: lang.L("Internal storage"), path: files.InternalStorage})
 	}
 	drives, err := files.Drives(f)
 	if err != nil {
 		fyne.LogError("failed to list the MPC's drives", err)
 	}
 	for _, d := range drives {
-		places = append(places, place{d.Name, d.Path})
+		places = append(places, place{name: d.Name, path: d.Path})
 	}
 	if system {
-		places = append(places, place{lang.L("Whole system"), "/"})
+		places = append(places, place{name: lang.L("Whole system"), path: "/"})
 	}
 	return places
 }
@@ -64,18 +64,12 @@ func (p *pane) refreshPlaces() {
 		places := p.places()
 		do(func() {
 			p.roots = places
-			names := make([]string, len(places))
-			for i, r := range places {
-				names[i] = r.name
-			}
-			p.placeMenu.SetOptions(names)
 			switch {
 			case len(places) == 0:
 				p.dir = ""
 				p.entries = nil
 				p.list.Refresh()
-				p.crumbs.set(nil)
-				p.syncPlace()
+				p.crumbs.set(nil, nil)
 				p.updateActions()
 				p.showStatus(lang.L("Couldn't find the MPC's storage."))
 			case p.dir != "" && p.within(p.dir):
@@ -91,29 +85,17 @@ func (p *pane) refreshPlaces() {
 	}()
 }
 
-// syncPlace shows the place of the folder shown in the menu.
-func (p *pane) syncPlace() {
-	if p.placeMenu == nil {
-		return
+// placesMenu returns a menu of the places, with the folder shown's checked,
+// or nil if there's only one, or none.
+func (p *pane) placesMenu() *fyne.Menu {
+	if len(p.roots) < 2 {
+		return nil
 	}
-	p.syncing = true
-	defer func() { p.syncing = false }()
-	if r := p.placeOf(p.dir); r != nil && p.dir != "" {
-		p.placeMenu.SetSelected(r.name)
-	} else {
-		p.placeMenu.ClearSelected()
+	current := p.placeOf(p.dir)
+	items := make([]*fyne.MenuItem, len(p.roots))
+	for i, r := range p.roots {
+		items[i] = fyne.NewMenuItem(r.name, func() { p.load(r.path, "") })
+		items[i].Checked = current != nil && current.path == r.path
 	}
-}
-
-// choosePlace lists the place named name, chosen in the menu.
-func (p *pane) choosePlace(name string) {
-	if p.syncing {
-		return
-	}
-	for _, r := range p.roots {
-		if r.name == name {
-			p.load(r.path, "")
-			return
-		}
-	}
+	return fyne.NewMenu("", items...)
 }

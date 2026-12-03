@@ -39,8 +39,6 @@ type pane struct {
 	hidden bool
 	// roots are the places offered, as last found.
 	roots []place
-	// syncing is true while the places menu is set to the folder shown.
-	syncing bool
 	// dir is the folder shown, empty until the first one is listed.
 	dir string
 	// entries are dir's files and folders, as listed.
@@ -60,14 +58,13 @@ type pane struct {
 	// refusalText says why the system refused, on the refusal.
 	refusalText                                  *widget.Label
 	up, refresh, copy, newFolder, rename, remove *widget.Button
-	// placeMenu chooses a place, if the pane has places.
-	placeMenu *widget.Select
 }
 
 // newPane returns a pane of f's files, titled title, that names them where in
 // messages. Its copy button is labelled copyLabel. left says the pane is on
 // the left, so the other pane is to its right. If places isn't nil, the pane
-// offers the places it returns in a menu, and shows nothing outside them.
+// offers the places it returns in a menu on the first breadcrumb, and shows
+// nothing outside them.
 func newPane(f files.FS, title, where, copyLabel string, left bool, places func() []place) *pane {
 	p := &pane{fs: f, place: where, places: places, selected: -1}
 	p.ExtendBaseWidget(p)
@@ -129,11 +126,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		container.NewVBox(layout.NewSpacer(), p.refusalText, container.NewCenter(openSettings), layout.NewSpacer()))
 	p.refusal.Hide()
 
-	var heading fyne.CanvasObject = widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	if places != nil {
-		p.placeMenu = widget.NewSelect(nil, p.choosePlace)
-		heading = container.NewBorder(nil, nil, heading, nil, p.placeMenu)
-	}
+	heading := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.crumbs)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
 	// The panes mirror each other: the copy buttons are next to each
@@ -246,7 +239,7 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	p.refused = false
 	p.refusal.Hide()
 	p.list.Show()
-	p.crumbs.set(p.crumbsOf(dir))
+	p.setCrumbs()
 	p.hideStatus()
 	p.list.UnselectAll()
 	p.selected = -1
@@ -257,7 +250,6 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	if i := slices.IndexFunc(entries, func(e files.Entry) bool { return e.Name == selectName }); selectName != "" && i >= 0 {
 		p.list.Select(i)
 	}
-	p.syncPlace()
 	p.updateActions()
 }
 
@@ -268,7 +260,7 @@ func (p *pane) showRefusal(dir, text string) {
 	p.dir = dir
 	p.entries = nil
 	p.refused = true
-	p.crumbs.set(p.crumbsOf(dir))
+	p.setCrumbs()
 	p.hideStatus()
 	p.list.UnselectAll()
 	p.selected = -1
@@ -277,6 +269,12 @@ func (p *pane) showRefusal(dir, text string) {
 	p.refusalText.SetText(text)
 	p.refusal.Show()
 	p.updateActions()
+}
+
+// setCrumbs shows the path to the folder shown in the breadcrumbs, and the
+// places in a menu on the first, if there's more than one.
+func (p *pane) setCrumbs() {
+	p.crumbs.set(p.crumbsOf(p.dir), p.placesMenu())
 }
 
 // crumbsOf returns the folders on the path to dir, from the top of its place,
