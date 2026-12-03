@@ -8,14 +8,12 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
-	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 )
 
@@ -371,30 +369,21 @@ func (p *pane) askDelete() {
 	if !ok {
 		return
 	}
+	title := lang.L("Delete file?")
 	message := lang.L("{{.Name}} will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
 	if e.Dir() && !e.Link {
+		title = lang.L("Delete folder?")
 		message = lang.L("{{.Name}} and everything in it will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
 	}
-	confirm := dialog.NewConfirm(lang.L("Delete {{.Name}}?", map[string]any{"Name": e.Name}), message, func(ok bool) {
-		if ok {
-			p.change(func() error { return p.fs.RemoveAll(p.fs.Join(p.dir, e.Name)) },
-				lang.L("Couldn't delete {{.Name}}.", map[string]any{"Name": e.Name}), "")
-		}
-	}, windowOf(p))
-	confirm.SetConfirmText(lang.L("Delete"))
-	confirm.SetDismissText(lang.L("Cancel"))
-	confirm.SetConfirmImportance(widget.DangerImportance)
-	dialogs.Show(confirm)
+	askConfirm(windowOf(p), title, message, lang.L("Delete"), widget.DangerImportance, func() {
+		p.change(func() error { return p.fs.RemoveAll(p.fs.Join(p.dir, e.Name)) },
+			lang.L("Couldn't delete {{.Name}}.", map[string]any{"Name": e.Name}), "")
+	})
 }
-
-// nameDialogWidth is the width of the dialog that asks for a name, which
-// fits most file names without scrolling.
-const nameDialogWidth = 480
 
 // askName asks for a name in a dialog titled title, filled with name, and
 // calls done with it once the user confirms with the button labelled confirm,
-// or presses Return. It's a dialog of its own rather than Fyne's form dialog,
-// whose label column and validation tick crowded the name.
+// or presses Return.
 func (p *pane) askName(title, confirm, name string, done func(string)) {
 	entry := newNameEntry()
 	entry.SetText(name)
@@ -402,12 +391,9 @@ func (p *pane) askName(title, confirm, name string, done func(string)) {
 	problem.Wrapping = fyne.TextWrapWord
 	problem.Importance = widget.DangerImportance
 	problem.Hide()
-	ok := widget.NewButtonWithIcon(confirm, theme.ConfirmIcon(), nil)
+	ok := widget.NewButton(confirm, nil)
 	ok.Importance = widget.HighImportance
-	// Fyne puts the buttons right under the content: space them out.
-	spaced := container.New(layout.NewCustomPaddedLayout(0, 2*theme.Padding(), 0, 0), container.NewVBox(entry, problem))
-	d := dialog.NewCustomWithoutButtons(title, spaced, windowOf(p))
-	resize := func() { d.Resize(fyne.NewSize(nameDialogWidth, d.MinSize().Height)) }
+	d := newDialog(windowOf(p), title, container.NewVBox(entry, problem), ok)
 	// An empty name only disables the button: saying "Type a name" before
 	// the user typed anything would be a scold.
 	// check shows whether text is a valid name, and says so.
@@ -424,7 +410,7 @@ func (p *pane) askName(title, confirm, name string, done func(string)) {
 		} else {
 			ok.Enable()
 		}
-		resize()
+		fitDialog(d)
 		return err == nil
 	}
 	submit := func() {
@@ -437,10 +423,8 @@ func (p *pane) askName(title, confirm, name string, done func(string)) {
 	entry.OnSubmitted = func(string) { submit() }
 	entry.OnChanged = func(text string) { check(text) }
 	entry.onEscape = d.Hide
-	d.SetButtons([]fyne.CanvasObject{widget.NewButtonWithIcon(lang.L("Cancel"), theme.CancelIcon(), d.Hide), ok})
 	check(name)
-	dialogs.Show(d)
-	resize()
+	showDialog(d)
 	if c := fyne.CurrentApp().Driver().CanvasForObject(p); c != nil {
 		c.Focus(entry)
 	}

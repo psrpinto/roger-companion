@@ -6,7 +6,6 @@ package browser
 import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/psrpinto/roger-companion/internal/files"
 	"github.com/psrpinto/roger-companion/internal/mpc"
-	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 )
 
 // do runs f on the UI goroutine. Tests replace it.
@@ -146,18 +144,13 @@ func (v *view) copy(from *pane, path string, to *pane) {
 				v.queue.add(j)
 				return
 			}
+			title := lang.L("Replace file?")
 			message := lang.L("There's already a file named {{.Name}} there. It will be replaced.", map[string]any{"Name": name})
 			if e.Dir() {
+				title = lang.L("Replace folder?")
 				message = lang.L("There's already a folder named {{.Name}} there. Files in it with the same names as the ones copied will be replaced.", map[string]any{"Name": name})
 			}
-			confirm := dialog.NewConfirm(lang.L("Replace {{.Name}}?", map[string]any{"Name": name}), message, func(ok bool) {
-				if ok {
-					v.queue.add(j)
-				}
-			}, windowOf(v))
-			confirm.SetConfirmText(lang.L("Replace"))
-			confirm.SetDismissText(lang.L("Cancel"))
-			dialogs.Show(confirm)
+			askConfirm(windowOf(v), title, message, lang.L("Replace"), widget.HighImportance, func() { v.queue.add(j) })
 		})
 	}()
 }
