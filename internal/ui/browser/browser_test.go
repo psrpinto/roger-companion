@@ -639,3 +639,49 @@ func TestSettings(t *testing.T) {
 		t.Error("checking it didn't turn system files on")
 	}
 }
+
+func TestReadOnlyPlace(t *testing.T) {
+	h := newHarness(t)
+	factory := t.TempDir()
+	write(t, factory, "Sounds/Kick.wav", "kick")
+	write(t, h.local, "Song.wav", "song")
+	h.v.placesOf = func(files.FS, bool) []place {
+		return []place{{name: "Internal storage", path: h.remote}, {name: "Factory content", path: factory, readOnly: true}}
+	}
+	h.show()
+	p := h.v.remote
+	selectName(t, h.v.local, "Song.wav")
+	if h.v.local.copy.Disabled() {
+		t.Fatal("Copy to MPC disabled with the internal storage shown")
+	}
+
+	// In a read-only place, and in its folders, nothing changes it, and
+	// nothing is copied there; copying from it still works.
+	choosePlace(t, p, "Factory content")
+	h.until(func() bool { return p.dir == factory })
+	for _, dir := range []string{factory, filepath.Join(factory, "Sounds")} {
+		if dir != factory {
+			p.open(0)
+			h.until(func() bool { return p.dir == dir })
+		}
+		selectName(t, p, names(p)[0])
+		if !p.newFolder.Disabled() || !p.rename.Disabled() || !p.remove.Disabled() || !h.v.local.copy.Disabled() {
+			t.Errorf("in %s: New folder %v, Rename %v, Delete %v, Copy to MPC %v enabled", dir,
+				!p.newFolder.Disabled(), !p.rename.Disabled(), !p.remove.Disabled(), !h.v.local.copy.Disabled())
+		}
+		if p.copy.Disabled() {
+			t.Errorf("in %s: Copy to this device disabled", dir)
+		}
+	}
+	h.v.Dropped([]fyne.URI{storage.NewFileURI(filepath.Join(h.local, "Song.wav"))})
+	h.idle()
+	if _, err := os.Stat(filepath.Join(factory, "Sounds", "Song.wav")); err == nil || !p.status.Visible() {
+		t.Errorf("a drop copied to the read-only place, or said nothing (status shown: %v)", p.status.Visible())
+	}
+	test.Tap(p.copy)
+	h.idle()
+	h.until(func() bool { return slices.Contains(names(h.v.local), "Kick.wav") })
+	if got := read(t, h.local, "Kick.wav"); got != "kick" {
+		t.Errorf("copied %q from the read-only place", got)
+	}
+}

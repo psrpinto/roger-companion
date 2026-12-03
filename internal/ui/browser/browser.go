@@ -95,6 +95,7 @@ func (v *view) show(local, remote files.FS) {
 		func() []place { return v.placesOf(remote, systemFiles()) })
 	v.remote.hidden = systemFiles()
 	v.local.access = folderAccess
+	v.local.other, v.remote.other = v.remote, v.local
 	v.local.onCopy = func(path string) { v.copy(v.local, path, v.remote) }
 	v.remote.onCopy = func(path string) { v.copy(v.remote, path, v.local) }
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
@@ -121,6 +122,10 @@ func (v *view) Dropped(uris []fyne.URI) {
 	if v.remote == nil {
 		return
 	}
+	if r := v.remote.placeOf(v.remote.dir); r != nil && r.readOnly {
+		v.remote.showStatus(lang.L("Can't copy to {{.Place}}: it's read-only.", map[string]any{"Place": r.name}))
+		return
+	}
 	for _, u := range uris {
 		if u.Scheme() == storage.NewFileURI("/").Scheme() {
 			v.copy(v.local, u.Path(), v.remote)
@@ -131,7 +136,7 @@ func (v *view) Dropped(uris []fyne.URI) {
 // copy copies the item at path in from to the folder to shows. If something
 // there has its name, it asks whether to replace it first.
 func (v *view) copy(from *pane, path string, to *pane) {
-	if to.dir == "" || to.refused {
+	if !to.writable() {
 		return
 	}
 	j := job{from: from, path: path, to: to, dir: to.dir}

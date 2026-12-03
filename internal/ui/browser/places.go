@@ -12,14 +12,20 @@ import (
 // place is a folder the MPC's pane offers in its menu, such as a drive.
 type place struct {
 	name, path string
+	// readOnly says the pane changes nothing in it: it doesn't create,
+	// rename, delete or copy files there.
+	readOnly bool
 }
 
-// mpcPlaces returns the MPC's places in f: its internal storage, then each
-// drive plugged in, and the whole system if system is true.
+// mpcPlaces returns the MPC's places in f: its internal storage, its factory
+// content, then each drive plugged in, and the whole system if system is true.
 func mpcPlaces(f files.FS, system bool) []place {
 	var places []place
 	if e, err := f.Stat(files.InternalStorage); err == nil && e.Dir() {
 		places = append(places, place{name: lang.L("Internal storage"), path: files.InternalStorage})
+	}
+	if e, err := f.Stat(files.FactoryContent); err == nil && e.Dir() {
+		places = append(places, place{name: lang.L("Factory content"), path: files.FactoryContent, readOnly: true})
 	}
 	drives, err := files.Drives(f)
 	if err != nil {
@@ -41,6 +47,16 @@ func (p *pane) within(dir string) bool {
 		return true
 	}
 	return p.placeOf(dir) != nil
+}
+
+// writable says whether the pane can change the folder it shows: it shows
+// one, the system let the app list it, and it isn't in a read-only place.
+func (p *pane) writable() bool {
+	if p.dir == "" || p.refused {
+		return false
+	}
+	r := p.placeOf(p.dir)
+	return r == nil || !r.readOnly
 }
 
 // placeOf returns the place dir is in, the innermost if there are several,

@@ -26,6 +26,8 @@ type pane struct {
 	place string
 	// onCopy copies the item at path to the other pane.
 	onCopy func(path string)
+	// other is the other pane, where copies go.
+	other *pane
 	// places returns the places the pane offers, and keeps to, or is nil
 	// for a pane that goes anywhere. It's called off the UI goroutine.
 	places func() []place
@@ -323,25 +325,34 @@ func (p *pane) selection() (files.Entry, bool) {
 	return p.entries[p.selected], true
 }
 
-// updateActions enables the actions that can be done.
+// updateActions enables the actions that can be done, and the other pane's
+// copy, which copies here.
 func (p *pane) updateActions() {
 	_, selected := p.selection()
-	for _, b := range []*widget.Button{p.copy, p.rename, p.remove} {
-		if selected {
-			b.Enable()
-		} else {
-			b.Disable()
-		}
+	writable := p.writable()
+	enable(p.rename, selected && writable)
+	enable(p.remove, selected && writable)
+	enable(p.newFolder, writable)
+	parent := p.fs.Parent(p.dir)
+	enable(p.up, p.dir != "" && parent != p.dir && p.within(parent))
+	p.updateCopy()
+	if p.other != nil {
+		p.other.updateCopy()
 	}
-	if p.dir == "" || p.refused {
-		p.newFolder.Disable()
+}
+
+// updateCopy enables copying the item selected if the other pane can take it.
+func (p *pane) updateCopy() {
+	_, selected := p.selection()
+	enable(p.copy, selected && p.other != nil && p.other.writable())
+}
+
+// enable enables b if enabled is true, and disables it otherwise.
+func enable(b *widget.Button, enabled bool) {
+	if enabled {
+		b.Enable()
 	} else {
-		p.newFolder.Enable()
-	}
-	if parent := p.fs.Parent(p.dir); p.dir == "" || parent == p.dir || !p.within(parent) {
-		p.up.Disable()
-	} else {
-		p.up.Enable()
+		b.Disable()
 	}
 }
 

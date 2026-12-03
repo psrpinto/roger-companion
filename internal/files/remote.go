@@ -14,6 +14,10 @@ import (
 // plugins go. The MPC mounts it at /media/az01-internal-sd too.
 const InternalStorage = "/sdcard"
 
+// FactoryContent is the MPC's factory content, such as its instruments' sounds.
+// It's read-only, and the MPC mounts it at /media/acvs-synths too.
+const FactoryContent = "/synths"
+
 // remote is an MPC's files, over SFTP.
 type remote struct {
 	c *sftp.Client
