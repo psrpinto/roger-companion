@@ -2,9 +2,11 @@ package browser
 
 import (
 	"fmt"
+	"image/color"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/theme"
@@ -63,43 +65,74 @@ func header() fyne.CanvasObject {
 }
 
 // row is a file or folder in a listing. A tap selects it, and a second one
-// soon after opens it, as in Fyne's file dialog.
+// soon after opens it, as in Fyne's file dialog. It shows whether it's
+// selected itself, since the pane keeps the selection rather than the list.
 type row struct {
 	widget.BaseWidget
+	// background shows the row is selected. When the row below is selected
+	// too, it reaches down over the gap between them, so rows selected
+	// together show as one block, as in Finder and Explorer.
+	background *canvas.Rectangle
+	// joinBelow says the background reaches the row below.
+	joinBelow            bool
+	content              *fyne.Container
 	icon                 *widget.Icon
 	name, size, modified *widget.Label
-	// id is the item shown. choose selects it, and open opens it.
+	// id is the item shown. choose selects it, with the modifier keys held
+	// down, and open opens it.
 	id         widget.ListItemID
-	choose     func(widget.ListItemID)
+	choose     func(widget.ListItemID, fyne.KeyModifier)
 	open       func(widget.ListItemID)
 	lastTapped time.Time
 }
 
-func newRow(choose, open func(widget.ListItemID)) *row {
+func newRow(choose func(widget.ListItemID, fyne.KeyModifier), open func(widget.ListItemID)) *row {
 	r := &row{
-		icon:     widget.NewIcon(nil),
-		name:     widget.NewLabel(""),
-		size:     widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{}),
-		modified: widget.NewLabel(""),
-		choose:   choose,
-		open:     open,
+		background: canvas.NewRectangle(color.Transparent),
+		icon:       widget.NewIcon(nil),
+		name:       widget.NewLabel(""),
+		size:       widget.NewLabelWithStyle("", fyne.TextAlignTrailing, fyne.TextStyle{}),
+		modified:   widget.NewLabel(""),
+		choose:     choose,
+		open:       open,
 	}
 	r.name.Truncation = fyne.TextTruncateEllipsis
 	r.modified.Truncation = fyne.TextTruncateClip
+	r.content = container.New(columns{}, r.icon, r.name, r.size, r.modified)
 	r.ExtendBaseWidget(r)
 	return r
 }
 
 func (r *row) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(container.New(columns{}, r.icon, r.name, r.size, r.modified))
+	return &rowRenderer{r: r}
 }
 
-// set shows e, the item id.
-func (r *row) set(id widget.ListItemID, e files.Entry) {
+// set shows e, the item id, selected if selected is true. above and below
+// say whether the rows above and below are selected, which the selection
+// joins.
+func (r *row) set(id widget.ListItemID, e files.Entry, selected, above, below bool) {
 	if r.id != id {
 		r.lastTapped = time.Time{}
 	}
 	r.id = id
+	th := r.Theme()
+	radius := th.Size(theme.SizeNameSelectionRadius)
+	top, bottom := radius, radius
+	if above {
+		top = 0
+	}
+	if below {
+		bottom = 0
+	}
+	r.background.TopLeftCornerRadius, r.background.TopRightCornerRadius = top, top
+	r.background.BottomLeftCornerRadius, r.background.BottomRightCornerRadius = bottom, bottom
+	r.background.FillColor = color.Transparent
+	if selected {
+		r.background.FillColor = th.Color(theme.ColorNameSelection, fyne.CurrentApp().Settings().ThemeVariant())
+	}
+	r.joinBelow = selected && below
+	r.layoutBackground(r.Size())
+	r.background.Refresh()
 	if e.Dir() {
 		r.icon.SetResource(theme.FolderIcon())
 		r.size.SetText("")
@@ -111,10 +144,52 @@ func (r *row) set(id widget.ListItemID, e files.Entry) {
 	r.modified.SetText(e.Modified.Local().Format(dateFormat))
 }
 
+// layoutBackground sizes the background for a row of size size: down over
+// the gap to the row below, if it joins it. A List puts the padding between
+// its rows.
+func (r *row) layoutBackground(size fyne.Size) {
+	if r.joinBelow {
+		size.Height += r.Theme().Size(theme.SizeNamePadding)
+	}
+	r.background.Resize(size)
+}
+
+// rowRenderer draws a row's background, which may reach beyond the row, under
+// its content.
+type rowRenderer struct {
+	r *row
+}
+
+func (rr *rowRenderer) Layout(size fyne.Size) {
+	rr.r.content.Resize(size)
+	rr.r.layoutBackground(size)
+}
+
+func (rr *rowRenderer) MinSize() fyne.Size {
+	return rr.r.content.MinSize()
+}
+
+func (rr *rowRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{rr.r.background, rr.r.content}
+}
+
+func (rr *rowRenderer) Refresh() {
+	rr.Layout(rr.r.Size())
+	rr.r.background.Refresh()
+	rr.r.content.Refresh()
+}
+
+func (rr *rowRenderer) Destroy() {}
+
 func (r *row) Tapped(*fyne.PointEvent) {
-	r.choose(r.id)
+	mods := keyModifiers()
+	r.choose(r.id, mods)
 	now := time.Now()
-	if now.Sub(r.lastTapped) < fyne.CurrentApp().Driver().DoubleTapDelay() {
+	// A second tap with a modifier key changes the selection again rather
+	// than opening.
+	if mods != 0 {
+		now = time.Time{}
+	} else if now.Sub(r.lastTapped) < fyne.CurrentApp().Driver().DoubleTapDelay() {
 		r.open(r.id)
 		now = time.Time{}
 	}

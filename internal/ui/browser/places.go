@@ -89,13 +89,9 @@ func (p *pane) refreshPlaces() {
 				p.updateActions()
 				p.showStatus(lang.L("Couldn't find the MPC's storage."))
 			case p.dir != "" && p.within(p.dir):
-				name := ""
-				if e, ok := p.selection(); ok {
-					name = e.Name
-				}
-				p.load(p.dir, name)
+				p.load(p.dir, p.selectedNames()...)
 			default:
-				p.load(places[0].path, "")
+				p.load(places[0].path)
 			}
 		})
 	}()
@@ -110,7 +106,7 @@ func (p *pane) placesMenu() *fyne.Menu {
 	current := p.placeOf(p.dir)
 	items := make([]*fyne.MenuItem, len(p.roots))
 	for i, r := range p.roots {
-		items[i] = fyne.NewMenuItem(r.name, func() { p.load(r.path, "") })
+		items[i] = fyne.NewMenuItem(r.name, func() { p.load(r.path) })
 		items[i].Checked = current != nil && current.path == r.path
 	}
 	return fyne.NewMenu("", items...)

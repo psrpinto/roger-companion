@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -24,8 +25,8 @@ type pane struct {
 	fs files.FS
 	// place names where the files are in messages, such as "the MPC".
 	place string
-	// onCopy copies the item at path to the other pane.
-	onCopy func(path string)
+	// onCopy copies the items at paths to the other pane.
+	onCopy func(paths []string)
 	// other is the other pane, where copies go.
 	other *pane
 	// places returns the places the pane offers, and keeps to, or is nil
@@ -44,8 +45,11 @@ type pane struct {
 	// dir is the folder shown, empty until the first one is listed.
 	dir string
 	// entries are dir's files and folders, as listed.
-	entries  []files.Entry
-	selected widget.ListItemID
+	entries []files.Entry
+	// selected holds the items selected, by their index in entries, and
+	// anchor is the item a Shift-click selects from, or -1.
+	selected map[widget.ListItemID]bool
+	anchor   widget.ListItemID
 	// loads counts the listings started, so only the last one shows.
 	loads int
 
@@ -70,23 +74,27 @@ type pane struct {
 // offers the places it returns in a menu on the first breadcrumb, and shows
 // nothing outside them.
 func newPane(f files.FS, title, where, copyLabel string, left bool, places func() []place) *pane {
-	p := &pane{fs: f, place: where, places: places, selected: -1}
+	p := &pane{fs: f, place: where, places: places, selected: map[widget.ListItemID]bool{}, anchor: -1}
 	p.ExtendBaseWidget(p)
 
 	p.list = newFileList(func() int { return len(p.entries) },
-		func() fyne.CanvasObject { return newRow(p.list.Select, p.open) },
-		func(id widget.ListItemID, o fyne.CanvasObject) { o.(*row).set(id, p.entries[id]) },
-		func() { p.open(p.selected) })
+		func() fyne.CanvasObject { return newRow(p.tapped, p.open) },
+		func(id widget.ListItemID, o fyne.CanvasObject) {
+			o.(*row).set(id, p.entries[id], p.selected[id], p.selected[id-1], p.selected[id+1])
+		},
+		p.openSelected, p.selectAll)
+	// The List draws its separators over its rows, so they would cross the
+	// block that rows selected together make. Finder's and Explorer's lists
+	// have none either.
+	p.list.HideSeparators = true
+	// The pane keeps the selection itself, since a List selects one item
+	// only. Space selects the item the keyboard is on, through the List.
 	p.list.OnSelected = func(id widget.ListItemID) {
-		p.selected = id
-		p.updateActions()
-	}
-	p.list.OnUnselected = func(widget.ListItemID) {
-		p.selected = -1
-		p.updateActions()
+		p.list.UnselectAll()
+		p.choose(id, keyModifiers())
 	}
 
-	p.crumbs = newBreadcrumbs(func(dir string) { p.load(dir, "") })
+	p.crumbs = newBreadcrumbs(func(dir string) { p.load(dir) })
 	p.up = widget.NewButtonWithIcon("", theme.MoveUpIcon(), func() {
 		if p.dir != "" {
 			p.load(p.fs.Parent(p.dir), p.fs.Base(p.dir))
@@ -103,8 +111,8 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		copyIcon = theme.NavigateNextIcon()
 	}
 	p.copy = widget.NewButtonWithIcon(copyLabel, copyIcon, func() {
-		if e, ok := p.selection(); ok {
-			p.onCopy(p.fs.Join(p.dir, e.Name))
+		if paths := p.selectedPaths(); len(paths) > 0 {
+			p.onCopy(paths)
 		}
 	})
 	p.copy.Importance = widget.HighImportance
@@ -166,20 +174,21 @@ func (p *pane) start() {
 				p.showStatus(describe(lang.L("Couldn't open {{.Place}}'s files.", map[string]any{"Place": p.place}), err))
 				return
 			}
-			p.load(home, "")
+			p.load(home)
 		})
 	}()
 }
 
-// load lists dir, then shows it with the item named selectName selected, if
-// there's one. If it can't, the folder shown stays, and the status says why.
-func (p *pane) load(dir, selectName string) {
-	p.loadSaying(dir, selectName, "")
+// load lists dir, then shows it with the items named selectNames selected,
+// those there are. If it can't, the folder shown stays, and the status says
+// why.
+func (p *pane) load(dir string, selectNames ...string) {
+	p.loadSaying(dir, "", selectNames...)
 }
 
 // loadSaying loads dir as load does, and then says status, a problem, unless
 // it's empty.
-func (p *pane) loadSaying(dir, selectName, status string) {
+func (p *pane) loadSaying(dir, status string, selectNames ...string) {
 	p.loads++
 	load := p.loads
 	go func() {
@@ -200,7 +209,7 @@ func (p *pane) loadSaying(dir, selectName, status string) {
 				p.showStatus(describe(lang.L("Couldn't open {{.Name}}.", map[string]any{"Name": dir}), err))
 				return
 			}
-			p.show(dir, entries, selectName)
+			p.show(dir, entries, selectNames)
 			if status != "" {
 				p.showStatus(status)
 			}
@@ -215,17 +224,14 @@ func (p *pane) reload() {
 		p.start()
 		return
 	}
-	name := ""
-	if e, ok := p.selection(); ok {
-		name = e.Name
-	}
-	p.load(p.dir, name)
+	p.load(p.dir, p.selectedNames()...)
 }
 
-// show shows entries, dir's files and folders, with the item named selectName
-// selected, if there's one. Hidden files, whose names start with a dot or
-// that the system hides, show only if hidden is true, and folders come first.
-func (p *pane) show(dir string, entries []files.Entry, selectName string) {
+// show shows entries, dir's files and folders, with the items named
+// selectNames selected, those there are. Hidden files, whose names start with
+// a dot or that the system hides, show only if hidden is true, and folders
+// come first.
+func (p *pane) show(dir string, entries []files.Entry, selectNames []string) {
 	if !p.hidden {
 		entries = slices.DeleteFunc(entries, func(e files.Entry) bool { return e.Hidden || strings.HasPrefix(e.Name, ".") })
 	}
@@ -246,14 +252,22 @@ func (p *pane) show(dir string, entries []files.Entry, selectName string) {
 	p.list.Show()
 	p.setCrumbs()
 	p.hideStatus()
-	p.list.UnselectAll()
-	p.selected = -1
+	clear(p.selected)
+	p.anchor = -1
+	for i, e := range entries {
+		if slices.Contains(selectNames, e.Name) {
+			p.selected[i] = true
+			if p.anchor < 0 {
+				p.anchor = i
+			}
+		}
+	}
 	p.list.Refresh()
 	if moved {
 		p.list.ScrollToTop()
 	}
-	if i := slices.IndexFunc(entries, func(e files.Entry) bool { return e.Name == selectName }); selectName != "" && i >= 0 {
-		p.list.Select(i)
+	if p.anchor >= 0 {
+		p.list.ScrollTo(p.anchor)
 	}
 	p.updateActions()
 }
@@ -267,8 +281,8 @@ func (p *pane) showRefusal(dir, text string) {
 	p.refused = true
 	p.setCrumbs()
 	p.hideStatus()
-	p.list.UnselectAll()
-	p.selected = -1
+	clear(p.selected)
+	p.anchor = -1
 	p.list.Refresh()
 	p.list.Hide()
 	p.refusalText.SetText(text)
@@ -317,24 +331,125 @@ func (p *pane) open(id widget.ListItemID) {
 	if id < 0 || id >= len(p.entries) || !p.entries[id].Dir() {
 		return
 	}
-	p.load(p.fs.Join(p.dir, p.entries[id].Name), "")
+	p.load(p.fs.Join(p.dir, p.entries[id].Name))
 }
 
-// selection returns the item selected, if there's one.
-func (p *pane) selection() (files.Entry, bool) {
-	if p.selected < 0 || p.selected >= len(p.entries) {
+// openSelected opens the item selected if it's the only one.
+func (p *pane) openSelected() {
+	if len(p.selected) == 1 {
+		p.open(p.anchor)
+	}
+}
+
+// keyModifiers returns the modifier keys held down. Tests replace it.
+var keyModifiers = func() fyne.KeyModifier {
+	if d, ok := fyne.CurrentApp().Driver().(desktop.Driver); ok {
+		return d.CurrentKeyModifiers()
+	}
+	return 0
+}
+
+// tapped selects item id, tapped with the modifier keys mods held down, as
+// choose does, and gives the list the focus, as a List's own items do, so
+// the keyboard reaches it.
+func (p *pane) tapped(id widget.ListItemID, mods fyne.KeyModifier) {
+	if c := fyne.CurrentApp().Driver().CanvasForObject(p.list); c != nil {
+		c.Focus(p.list)
+	}
+	p.list.Highlight(id)
+	p.choose(id, mods)
+}
+
+// choose selects item id as Finder and Explorer do with the modifier keys
+// mods: on its own; with the shortcut key (⌘ on macOS, Ctrl elsewhere),
+// adding it to the selection or taking it out; with Shift, the items from the
+// anchor to it, added to the selection if the shortcut key is held too.
+func (p *pane) choose(id widget.ListItemID, mods fyne.KeyModifier) {
+	if id < 0 || id >= len(p.entries) {
+		return
+	}
+	add := mods&fyne.KeyModifierShortcutDefault != 0
+	switch {
+	case mods&fyne.KeyModifierShift != 0 && p.anchor >= 0:
+		if !add {
+			clear(p.selected)
+		}
+		for i := min(p.anchor, id); i <= max(p.anchor, id); i++ {
+			p.selected[i] = true
+		}
+	case add:
+		if p.selected[id] {
+			delete(p.selected, id)
+		} else {
+			p.selected[id] = true
+		}
+		p.anchor = id
+	default:
+		clear(p.selected)
+		p.selected[id] = true
+		p.anchor = id
+	}
+	p.list.Refresh()
+	p.updateActions()
+}
+
+// selectAll selects every item.
+func (p *pane) selectAll() {
+	for i := range p.entries {
+		p.selected[i] = true
+	}
+	if p.anchor < 0 && len(p.entries) > 0 {
+		p.anchor = 0
+	}
+	p.list.Refresh()
+	p.updateActions()
+}
+
+// selectedItems returns the items selected, in the order they're listed.
+func (p *pane) selectedItems() []files.Entry {
+	var items []files.Entry
+	for i, e := range p.entries {
+		if p.selected[i] {
+			items = append(items, e)
+		}
+	}
+	return items
+}
+
+// selectedItem returns the item selected, if there's only one.
+func (p *pane) selectedItem() (files.Entry, bool) {
+	items := p.selectedItems()
+	if len(items) != 1 {
 		return files.Entry{}, false
 	}
-	return p.entries[p.selected], true
+	return items[0], true
+}
+
+// selectedNames returns the names of the items selected.
+func (p *pane) selectedNames() []string {
+	var names []string
+	for _, e := range p.selectedItems() {
+		names = append(names, e.Name)
+	}
+	return names
+}
+
+// selectedPaths returns the paths of the items selected.
+func (p *pane) selectedPaths() []string {
+	var paths []string
+	for _, name := range p.selectedNames() {
+		paths = append(paths, p.fs.Join(p.dir, name))
+	}
+	return paths
 }
 
 // updateActions enables the actions that can be done, and the other pane's
 // copy, which copies here.
 func (p *pane) updateActions() {
-	_, selected := p.selection()
+	selected := len(p.selected)
 	writable := p.writable()
-	enable(p.rename, selected && writable)
-	enable(p.remove, selected && writable)
+	enable(p.rename, selected == 1 && writable)
+	enable(p.remove, selected > 0 && writable)
 	enable(p.newFolder, writable)
 	parent := p.fs.Parent(p.dir)
 	enable(p.up, p.dir != "" && parent != p.dir && p.within(parent))
@@ -344,10 +459,10 @@ func (p *pane) updateActions() {
 	}
 }
 
-// updateCopy enables copying the item selected if the other pane can take it.
+// updateCopy enables copying the items selected if the other pane can take
+// them.
 func (p *pane) updateCopy() {
-	_, selected := p.selection()
-	enable(p.copy, selected && p.other != nil && p.other.writable())
+	enable(p.copy, len(p.selected) > 0 && p.other != nil && p.other.writable())
 }
 
 // enable enables b if enabled is true, and disables it otherwise.
@@ -372,14 +487,15 @@ func (p *pane) hideStatus() {
 // askNewFolder asks for a name, and creates a folder with it.
 func (p *pane) askNewFolder() {
 	p.askName(lang.L("New folder"), lang.L("Create"), "", func(name string) {
-		p.change(func() error { return p.fs.Mkdir(p.fs.Join(p.dir, name)) },
-			lang.L("Couldn't create {{.Name}}.", map[string]any{"Name": name}), name)
+		p.change(func() (string, error) {
+			return lang.L("Couldn't create {{.Name}}.", map[string]any{"Name": name}), p.fs.Mkdir(p.fs.Join(p.dir, name))
+		}, name)
 	})
 }
 
 // askRename asks for a new name for the item selected, and renames it.
 func (p *pane) askRename() {
-	e, ok := p.selection()
+	e, ok := p.selectedItem()
 	if !ok {
 		return
 	}
@@ -387,27 +503,55 @@ func (p *pane) askRename() {
 		if name == e.Name {
 			return
 		}
-		p.change(func() error { return p.fs.Rename(p.fs.Join(p.dir, e.Name), p.fs.Join(p.dir, name)) },
-			lang.L("Couldn't rename {{.Name}}.", map[string]any{"Name": e.Name}), name)
+		p.change(func() (string, error) {
+			return lang.L("Couldn't rename {{.Name}}.", map[string]any{"Name": e.Name}), p.fs.Rename(p.fs.Join(p.dir, e.Name), p.fs.Join(p.dir, name))
+		}, name)
 	})
 }
 
-// askDelete asks whether to delete the item selected, and deletes it.
+// askDelete asks whether to delete the items selected, once, and deletes
+// them, stopping at the first it can't.
 func (p *pane) askDelete() {
-	e, ok := p.selection()
-	if !ok {
+	items := p.selectedItems()
+	if len(items) == 0 {
 		return
 	}
-	title := lang.L("Delete file?")
-	message := lang.L("{{.Name}} will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
-	if e.Dir() && !e.Link {
-		title = lang.L("Delete folder?")
-		message = lang.L("{{.Name}} and everything in it will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
-	}
+	title, message := p.deleteQuestion(items)
 	askConfirm(windowOf(p), title, message, lang.L("Delete"), widget.DangerImportance, func() {
-		p.change(func() error { return p.fs.RemoveAll(p.fs.Join(p.dir, e.Name)) },
-			lang.L("Couldn't delete {{.Name}}.", map[string]any{"Name": e.Name}), "")
+		dir := p.dir
+		p.change(func() (string, error) {
+			for _, e := range items {
+				if err := p.fs.RemoveAll(p.fs.Join(dir, e.Name)); err != nil {
+					return lang.L("Couldn't delete {{.Name}}.", map[string]any{"Name": e.Name}), err
+				}
+			}
+			return "", nil
+		})
 	})
+}
+
+// deleteQuestion asks whether to delete items: its title, and its message.
+func (p *pane) deleteQuestion(items []files.Entry) (title, message string) {
+	// A link to a folder is deleted, not what's in it.
+	folders := slices.ContainsFunc(items, func(e files.Entry) bool { return e.Dir() && !e.Link })
+	if len(items) == 1 {
+		e := items[0]
+		if folders {
+			return lang.L("Delete folder?"), lang.L("{{.Name}} and everything in it will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
+		}
+		return lang.L("Delete file?"), lang.L("{{.Name}} will be deleted from {{.Place}}. This can't be undone.", map[string]any{"Name": e.Name, "Place": p.place})
+	}
+	names := make([]string, len(items))
+	for i, e := range items {
+		names[i] = e.Name
+	}
+	list := nameList(names)
+	if folders {
+		return lang.L("Delete {{.Count}} items?", map[string]any{"Count": len(items)}),
+			lang.L("These will be deleted from {{.Place}}, folders with everything in them: {{.Names}}. This can't be undone.", map[string]any{"Names": list, "Place": p.place})
+	}
+	return lang.L("Delete {{.Count}} files?", map[string]any{"Count": len(items)}),
+		lang.L("These files will be deleted from {{.Place}}: {{.Names}}. This can't be undone.", map[string]any{"Names": list, "Place": p.place})
 }
 
 // askName asks for a name in a dialog titled title, filled with name, and
@@ -495,12 +639,12 @@ func validName(name string) error {
 }
 
 // change makes a change to the files with act, then lists the folder again,
-// with the item named selectName selected. If act fails, the status says so,
-// with failed.
-func (p *pane) change(act func() error, failed, selectName string) {
+// with the items named selectNames selected. If act fails, it returns what
+// failed, which the status says with why.
+func (p *pane) change(act func() (failed string, err error), selectNames ...string) {
 	dir := p.dir
 	go func() {
-		err := act()
+		failed, err := act()
 		do(func() {
 			if dir != p.dir {
 				return
@@ -509,30 +653,47 @@ func (p *pane) change(act func() error, failed, selectName string) {
 			if err != nil {
 				status = describe(failed, err)
 			}
-			p.loadSaying(dir, selectName, status)
+			p.loadSaying(dir, status, selectNames...)
 		})
 	}()
 }
 
-// fileList is a list that opens the item selected on Return or Enter.
+// fileList is a list that opens the item selected on Return or Enter, and
+// selects every item on Select All (⌘A on macOS, Ctrl+A elsewhere).
 type fileList struct {
 	widget.List
-	onEnter func()
+	onEnter, onSelectAll func()
 }
 
-func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter func()) *fileList {
-	l := &fileList{onEnter: onEnter}
+func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func()) *fileList {
+	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll}
 	l.Length, l.CreateItem, l.UpdateItem = length, create, update
 	l.ExtendBaseWidget(l)
 	return l
 }
 
 func (l *fileList) TypedKey(e *fyne.KeyEvent) {
-	if e.Name == fyne.KeyReturn || e.Name == fyne.KeyEnter {
+	switch e.Name {
+	case fyne.KeyReturn, fyne.KeyEnter:
 		l.onEnter()
-		return
+	case fyne.KeyEscape:
+		// The window takes Esc only while nothing has the focus, so the
+		// list passes it on: it still goes Back.
+		if c := fyne.CurrentApp().Driver().CanvasForObject(l); c != nil {
+			c.Unfocus()
+			if f := c.OnTypedKey(); f != nil {
+				f(e)
+			}
+		}
+	default:
+		l.List.TypedKey(e)
 	}
-	l.List.TypedKey(e)
+}
+
+func (l *fileList) TypedShortcut(s fyne.Shortcut) {
+	if _, ok := s.(*fyne.ShortcutSelectAll); ok {
+		l.onSelectAll()
+	}
 }
 
 // windowOf returns the window o shows in.

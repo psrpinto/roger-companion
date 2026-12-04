@@ -150,7 +150,7 @@ func selectName(t *testing.T, p *pane, name string) {
 	if i < 0 {
 		t.Fatalf("%s isn't listed in %v", name, names(p))
 	}
-	p.list.Select(i)
+	p.choose(i, 0)
 }
 
 // overlayButton returns the button labelled text in the dialog shown.
@@ -212,7 +212,7 @@ func TestListing(t *testing.T) {
 	}
 	test.Tap(h.v.local.up)
 	h.until(func() bool { return h.v.local.dir == h.local })
-	if e, ok := h.v.local.selection(); !ok || e.Name != "Project" {
+	if e, ok := h.v.local.selectedItem(); !ok || e.Name != "Project" {
 		t.Errorf("selected %v after Up, want Project", e.Name)
 	}
 }
@@ -283,7 +283,7 @@ func TestCopy(t *testing.T) {
 	selectName(t, h.v.local, "Project")
 	test.Tap(h.v.local.copy)
 	h.idle()
-	h.until(func() bool { e, ok := h.v.remote.selection(); return ok && e.Name == "Project" })
+	h.until(func() bool { e, ok := h.v.remote.selectedItem(); return ok && e.Name == "Project" })
 	if got := read(t, h.remote, "Project/Kit.xpj"); got != "kit" {
 		t.Errorf("Kit.xpj = %q", got)
 	}
@@ -426,6 +426,111 @@ func TestDroppedTogether(t *testing.T) {
 	}
 }
 
+// TestMultipleSelection checks that items are selected as in Finder and
+// Explorer: a tap selects one, the shortcut key adds or takes out, Shift
+// selects a range, and Select All selects everything.
+func TestMultipleSelection(t *testing.T) {
+	h := newHarness(t)
+	for _, name := range []string{"a.wav", "b.wav", "c.wav", "d.wav"} {
+		write(t, h.remote, name, name)
+	}
+	h.show()
+	p := h.v.remote
+	check := func(step string, want ...string) {
+		t.Helper()
+		if got := p.selectedNames(); !slices.Equal(got, want) {
+			t.Errorf("%s: selected %v, want %v", step, got, want)
+		}
+	}
+
+	p.choose(1, 0)
+	p.choose(3, fyne.KeyModifierShift)
+	check("Shift", "b.wav", "c.wav", "d.wav")
+	if !p.rename.Disabled() || p.remove.Disabled() || p.copy.Disabled() {
+		t.Error("with several selected, Rename isn't the only action disabled")
+	}
+	p.choose(2, fyne.KeyModifierShortcutDefault)
+	check("taking one out", "b.wav", "d.wav")
+	p.choose(0, fyne.KeyModifierShortcutDefault)
+	check("adding one", "a.wav", "b.wav", "d.wav")
+	p.choose(2, 0)
+	check("a tap", "c.wav")
+	if p.rename.Disabled() {
+		t.Error("Rename disabled with one selected")
+	}
+	p.list.TypedShortcut(&fyne.ShortcutSelectAll{})
+	check("Select All", "a.wav", "b.wav", "c.wav", "d.wav")
+
+	// A modified tap on a row selects through the modifiers, and a second
+	// one doesn't open it.
+	defer func(f func() fyne.KeyModifier) { keyModifiers = f }(keyModifiers)
+	keyModifiers = func() fyne.KeyModifier { return fyne.KeyModifierShortcutDefault }
+	r := newRow(p.tapped, func(widget.ListItemID) { t.Error("a modified tap opened the item") })
+	r.set(0, p.entries[0], true, false, false)
+	test.Tap(r)
+	test.Tap(r)
+	check("two modified taps", "a.wav", "b.wav", "c.wav", "d.wav")
+
+	// Refresh keeps the selection.
+	p.choose(0, 0)
+	p.choose(3, fyne.KeyModifierShortcutDefault)
+	p.reload()
+	h.until(func() bool { return p.loads > 0 && len(p.selected) == 2 })
+	check("Refresh", "a.wav", "d.wav")
+}
+
+// TestCopyMultiple checks that the items selected are copied as one, and
+// selected where they were copied to.
+func TestCopyMultiple(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Kick.wav", "kick")
+	write(t, h.local, "Snare.wav", "snare")
+	write(t, h.local, "Project/Kit.xpj", "kit")
+	h.show()
+	p := h.v.local
+	selectName(t, p, "Project")
+	p.choose(slices.Index(names(p), "Snare.wav"), fyne.KeyModifierShortcutDefault)
+	test.Tap(p.copy)
+	h.until(func() bool { return h.v.queue.title.Text != "" })
+	if want := lang.L("Copying {{.Name}} to {{.Place}}", map[string]any{"Name": lang.L("{{.Count}} items", map[string]any{"Count": 2}), "Place": lang.L("the MPC")}); h.v.queue.title.Text != want {
+		t.Errorf("title %q, want %q", h.v.queue.title.Text, want)
+	}
+	h.idle()
+	h.until(func() bool { return len(h.v.remote.selected) == 2 })
+	if got := h.v.remote.selectedNames(); !slices.Equal(got, []string{"Project", "Snare.wav"}) {
+		t.Errorf("selected %v after the copy", got)
+	}
+	if slices.Contains(names(h.v.remote), "Kick.wav") {
+		t.Error("Kick.wav was copied, unselected")
+	}
+	if got := read(t, h.remote, "Project/Kit.xpj"); got != "kit" {
+		t.Errorf("Kit.xpj = %q", got)
+	}
+}
+
+// TestDeleteMultiple checks that the items selected are deleted after one
+// question.
+func TestDeleteMultiple(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kick.wav", "kick")
+	write(t, h.remote, "Snare.wav", "snare")
+	write(t, h.remote, "Project/Kit.xpj", "kit")
+	h.show()
+	p := h.v.remote
+	selectName(t, p, "Kick.wav")
+	p.choose(slices.Index(names(p), "Project"), fyne.KeyModifierShift)
+	test.Tap(p.remove)
+	if n := len(h.w.Canvas().Overlays().List()); n != 1 {
+		t.Fatalf("%d questions, want 1", n)
+	}
+	want := lang.L("These will be deleted from {{.Place}}, folders with everything in them: {{.Names}}. This can't be undone.", map[string]any{"Names": "Project, Kick.wav", "Place": lang.L("the MPC")})
+	if find(h.w.Canvas().Overlays().Top(), func(l *widget.Label) bool { return l.Text == want }) == nil {
+		t.Errorf("no question saying %q", want)
+	}
+	test.Tap(h.overlayButton(lang.L("Delete")))
+	h.until(func() bool { return slices.Equal(names(p), []string{"Snare.wav"}) })
+}
+
 func TestReplaceQuestion(t *testing.T) {
 	test.NewTempApp(t)
 	file := func(name string) files.Entry { return files.Entry{Name: name} }
@@ -466,7 +571,7 @@ func TestChanges(t *testing.T) {
 		t.Error("the problem still shows for a valid name")
 	}
 	test.Tap(h.overlayButton(lang.L("Create")))
-	h.until(func() bool { e, ok := p.selection(); return ok && e.Name == "Samples" })
+	h.until(func() bool { e, ok := p.selectedItem(); return ok && e.Name == "Samples" })
 
 	// Rename.
 	selectName(t, p, "Kit.xpj")
@@ -477,7 +582,7 @@ func TestChanges(t *testing.T) {
 	}
 	entry.SetText("Drums.xpj")
 	test.Tap(h.overlayButton(lang.L("Rename")))
-	h.until(func() bool { e, ok := p.selection(); return ok && e.Name == "Drums.xpj" })
+	h.until(func() bool { e, ok := p.selectedItem(); return ok && e.Name == "Drums.xpj" })
 
 	// Renaming onto something that exists says so.
 	test.Tap(p.rename)
@@ -528,8 +633,8 @@ func TestEscCancels(t *testing.T) {
 func TestRowOpensOnSecondTap(t *testing.T) {
 	test.NewTempApp(t)
 	var chosen, opened int
-	r := newRow(func(widget.ListItemID) { chosen++ }, func(widget.ListItemID) { opened++ })
-	r.set(0, files.Entry{Name: "Project", Mode: os.ModeDir})
+	r := newRow(func(widget.ListItemID, fyne.KeyModifier) { chosen++ }, func(widget.ListItemID) { opened++ })
+	r.set(0, files.Entry{Name: "Project", Mode: os.ModeDir}, false, false, false)
 	test.Tap(r)
 	if chosen != 1 || opened != 0 {
 		t.Fatalf("one tap chose %d times and opened %d times", chosen, opened)
@@ -539,7 +644,7 @@ func TestRowOpensOnSecondTap(t *testing.T) {
 		t.Fatalf("a second tap chose %d times and opened %d times", chosen, opened)
 	}
 	// Showing another item starts over.
-	r.set(1, files.Entry{Name: "Kit.xpj"})
+	r.set(1, files.Entry{Name: "Kit.xpj"}, false, false, false)
 	test.Tap(r)
 	if opened != 1 {
 		t.Fatal("a tap on another item opened it")

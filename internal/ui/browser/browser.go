@@ -94,8 +94,8 @@ func (v *view) show(local, remote files.FS) {
 	v.remote.hidden = systemFiles()
 	v.local.access = folderAccess
 	v.local.other, v.remote.other = v.remote, v.local
-	v.local.onCopy = func(path string) { v.copy(v.local, []string{path}, v.remote) }
-	v.remote.onCopy = func(path string) { v.copy(v.remote, []string{path}, v.local) }
+	v.local.onCopy = func(paths []string) { v.copy(v.local, paths, v.remote) }
+	v.remote.onCopy = func(paths []string) { v.copy(v.remote, paths, v.local) }
 	// The copies show over the MPC's files, above its buttons.
 	v.remote.listing.Add(v.queue.view)
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
@@ -190,6 +190,15 @@ func clashing(src files.FS, paths []string, dst files.FS, dir string) []files.En
 // mostNamed is how many names a question lists at most.
 const mostNamed = 5
 
+// nameList lists names for a question: the first mostNamed, then how many
+// more.
+func nameList(names []string) string {
+	if len(names) <= mostNamed {
+		return strings.Join(names, ", ")
+	}
+	return lang.L("{{.Names}} and {{.Count}} more", map[string]any{"Names": strings.Join(names[:mostNamed], ", "), "Count": len(names) - mostNamed})
+}
+
 // replaceQuestion asks whether to replace clashes, the items with the names
 // of those copied: its title, and its message.
 func replaceQuestion(clashes []files.Entry) (title, message string) {
@@ -200,18 +209,13 @@ func replaceQuestion(clashes []files.Entry) (title, message string) {
 		}
 		return lang.L("Replace file?"), lang.L("There's already a file named {{.Name}} there. It will be replaced.", map[string]any{"Name": name})
 	}
-	var names []string
+	names := make([]string, len(clashes))
 	folders := false
 	for i, e := range clashes {
 		folders = folders || e.Dir()
-		if i < mostNamed {
-			names = append(names, e.Name)
-		}
+		names[i] = e.Name
 	}
-	list := strings.Join(names, ", ")
-	if n := len(clashes) - len(names); n > 0 {
-		list = lang.L("{{.Names}} and {{.Count}} more", map[string]any{"Names": list, "Count": n})
-	}
+	list := nameList(names)
 	if !folders {
 		return lang.L("Replace files?"), lang.L("These files are already there: {{.Names}}. They will be replaced.", map[string]any{"Names": list})
 	}

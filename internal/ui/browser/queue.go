@@ -220,7 +220,11 @@ func (q *queue) done(j job, err error) {
 	}
 	// Even a failed copy may have copied something.
 	if j.to.dir == j.dir {
-		j.to.load(j.dir, j.from.fs.Base(j.paths[0]))
+		names := make([]string, len(j.paths))
+		for i, path := range j.paths {
+			names[i] = j.from.fs.Base(path)
+		}
+		j.to.load(j.dir, names...)
 	}
 	q.next()
 	q.render()
