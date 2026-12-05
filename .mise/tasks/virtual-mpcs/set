@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-#MISE description="Change the state of a virtual MPC run by dev:virtual-mpcs"
-#USAGE arg "<device>" help="The virtual MPC's number"
+#MISE description="Change the state of a virtual MPC run by virtual-mpcs"
+#USAGE arg "<model>" help="The virtual MPC's model, e.g. x-se"
 #USAGE arg "<state>" help="on: the Developer Panel's defaults; off: SSH refuses connections; keys: SSH accepts only keys; hang: the MPC stops answering" {
 #USAGE   choices "on" "off" "keys" "hang"
 #USAGE }
 set -euo pipefail
 
-name="virtual-mpc-$usage_device"
+name="virtual-mpc-$usage_model"
 if ! status=$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null); then
-  echo "error: no $name; run \`mise run dev:virtual-mpcs\` first" >&2
+  echo "error: no $name; run \`mise run virtual-mpcs\` first" >&2
   exit 1
 fi
 

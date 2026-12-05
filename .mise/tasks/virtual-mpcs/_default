@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+#MISE description="Run a virtual MPC of each model on this computer, to test several devices (macOS, needs Docker)"
+#MISE skip_if="{{ os() != 'macos' }}"
+#USAGE arg "[model]..." help="The models to run, e.g. x-se one-g2; all of them by default"
+set -euo pipefail
+
+# One virtual MPC per model: <model>|<name>|<product code>|<generation>. A
+# model's place in the list gives its address, so it stays the same device
+# whichever models run. The names are the ones each model gives itself, so the
+# One and Key 37 of both generations share theirs.
+table=(
+  "x|MPC X|ACV5|1"
+  "x-se|MPC X SE|ACV5S|1"
+  "live|MPC Live|ACV8|1"
+  "live-ii|MPC Live II|ACVB|1"
+  "one|MPC One|ACVA|1"
+  "one-plus|MPC One+|ACVA2|1"
+  "key-61|MPC Key 61|ACVM|1"
+  "key-37|MPC Key 37|ACVR|1"
+  "one-g2|MPC One|ACVA3|2"
+  "key-37-g2|MPC Key 37|ACVR2|2"
+  "xl|MPC XL|ACVC|2"
+  "live-iii|MPC Live III|ACVG|2"
+)
+
+# The numbers (1 to 12) of the models to run.
+selected=()
+if [[ -z "${usage_model:-}" ]]; then
+  selected=($(seq 1 "${#table[@]}"))
+else
+  for model in $usage_model; do
+    found=
+    for i in "${!table[@]}"; do
+      if [[ "${table[i]%%|*}" == "$model" ]]; then
+        found=$((i + 1))
+      fi
+    done
+    if [[ -z "$found" ]]; then
+      echo "error: no model $model; choose from: ${table[*]%%|*}" >&2
+      exit 1
+    fi
+    selected+=("$found")
+  done
+fi
+
+# Each virtual MPC is a container whose SSH is set up like an MPC's with the
+# Developer Panel on (see .mise/virtual-mpc). Docker Desktop's containers can't
+# reach macOS's mDNS, so dns-sd advertises them from here. The app always
+# connects to port 22, so each one gets its own loopback address, and pf
+# redirects its port 22 to the container's. Docker can't publish port 22 itself:
+# it binds ports below 1024 on every address, whatever address it's given.
+image="$APP_REPO/virtual-mpc"
+for gen in 1 2; do
+  docker build -q --target "gen$gen" -t "$image:gen$gen" .mise/virtual-mpc >/dev/null
+done
+
+# macOS's pf.conf loads the anchors under com.apple/.
+anchor="com.apple/$APP_ID.virtual-mpcs"
+added=()
+pids=()
+pf_token=
+
+# Removes the volumes of the virtual MPC named $1, so each run starts afresh.
+remove_volumes() {
+  for volume in internal sd storage nvme synths content factory usb; do
+    docker volume rm -f "$1-$volume" >/dev/null 2>&1 || true
+  done
+}
+
+# Prints the docker run arguments that mount storage as the model with product
+# code $1 does, for the virtual MPC named $2 (see the MPC's systemd mount
+# units). Each partition is a volume, mounted at each of its paths, which Docker
+# fills from the image's folder at the path when it's new, and which keeps its
+# files while the virtual MPC is off. Folders a model doesn't mount stay empty
+# folders of the read-only root filesystem.
+mounts() {
+  local code="$1" name="$2"
+  # /media holds only mount points, and a USB drive labelled SAMPLES is plugged
+  # in, mounted by its label.
+  echo --tmpfs /media -v "$name-usb:/media/SAMPLES"
+  case "$code" in
+    ACV5 | ACV5S | ACV8 | ACVB | ACVM)
+      # Gen 1 with an internal SD card. /media/acvs-content binds the empty
+      # /storage folder of the root filesystem.
+      echo -v "$name-internal:/data" -v "$name-internal:/media/az01-internal"
+      echo -v "$name-sd:/sdcard" -v "$name-sd:/media/az01-internal-sd"
+      echo -v "$name-content:/media/acvs-content:ro"
+      ;;
+    ACVA | ACVA2 | ACVR)
+      # Gen 1 with user storage on the eMMC; /sdcard is an empty folder.
+      echo -v "$name-internal:/data" -v "$name-internal:/media/az01-internal"
+      echo -v "$name-storage:/storage" -v "$name-storage:/media/acvs-content"
+      ;;
+    ACVA3 | ACVR2)
+      # Gen 2 with user storage in an image file on /data.
+      echo -v "$name-internal:/data" -v "$name-factory:/factory"
+      echo -v "$name-storage:/storage" -v "$name-synths:/synths:ro"
+      ;;
+    ACVC | ACVG)
+      # Gen 2 with an NVMe drive.
+      echo -v "$name-internal:/data" -v "$name-factory:/factory"
+      echo -v "$name-nvme:/nvme" -v "$name-synths:/synths:ro"
+      ;;
+  esac
+  case "$code" in
+    ACV5S | ACVM)
+      # Gen 1 with factory content on the eMMC.
+      echo -v "$name-synths:/synths:ro" -v "$name-synths:/media/acvs-synths:ro"
+      ;;
+  esac
+}
+
+cleanup() {
+  trap - EXIT INT TERM
+  echo
+  echo "Stopping the virtual MPCs…"
+  for pid in "${pids[@]+"${pids[@]}"}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  for n in "${selected[@]}"; do
+    name="virtual-mpc-${table[n - 1]%%|*}"
+    docker rm -f "$name" >/dev/null 2>&1 || true
+    remove_volumes "$name"
+  done
+  sudo pfctl -q -a "$anchor" -F all 2>/dev/null || true
+  # Disables pf only if nothing else enabled it.
+  if [[ -n "$pf_token" ]]; then
+    sudo pfctl -q -X "$pf_token" 2>/dev/null || true
+  fi
+  for ip in "${added[@]+"${added[@]}"}"; do
+    sudo ifconfig lo0 -alias "$ip" || true
+  done
+}
+trap cleanup EXIT INT TERM
+
+echo "Adding loopback addresses and redirecting their SSH port, which needs your password."
+rules=""
+for n in "${selected[@]}"; do
+  ip="127.0.0.$((n + 1))"
+  if ! ifconfig lo0 | grep -q "inet $ip "; then
+    sudo ifconfig lo0 alias "$ip" up
+    added+=("$ip")
+  fi
+  rules+="rdr pass on lo0 inet proto tcp from any to $ip port 22 -> 127.0.0.1 port $((2200 + n))"$'\n'
+done
+printf '%s' "$rules" | sudo pfctl -q -a "$anchor" -f -
+pf_token=$(sudo pfctl -E 2>&1 | sed -n 's/^Token : //p')
+
+echo
+for n in "${selected[@]}"; do
+  IFS='|' read -r model device code gen <<<"${table[n - 1]}"
+  ip="127.0.0.$((n + 1))"
+  name="virtual-mpc-$model"
+  serial=$(printf 'VIRT%06d' "$n")
+  # Like an MPC's instance name: <MAC>-<index>-<MODEL>--<SERIAL>. The MAC is a
+  # locally administered one.
+  instance=$(printf '02-00-00-00-00-%02X-0001-%s--%s' "$n" "${device// /-}" "$serial")
+
+  # Not --rm: turning a virtual MPC off stops its container, and on starts it
+  # again. Read-only, as the MPC's root filesystem is. On loopback only, where
+  # pf sends $ip's port 22.
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  remove_volumes "$name"
+  # shellcheck disable=SC2046 # mounts prints separate arguments, none with spaces.
+  docker run -d --init --name "$name" --hostname "$name" -p "127.0.0.1:$((2200 + n)):22" \
+    --read-only --tmpfs /run --tmpfs /tmp \
+    $(mounts "$code" "$name") \
+    "$image:gen$gen" >/dev/null
+
+  # The product GUID is the X SE's: the other models' aren't known.
+  dns-sd -P "$instance" _inmusic-device._tcp local 51000 "$name.local" "$ip" \
+    "device-name=$device  $serial" \
+    "device-instance-guid=$(printf '%032X' "$n")" \
+    "device-product-guid=01020304E8090000534D0000DECAFBAD" >/dev/null &
+  pids+=("$!")
+
+  printf '%-10s %s (%s, Gen %s), %s.local, %s\n' "$model" "$device" "$code" "$gen" "$name" "$ip"
+done
+
+cat <<MSG
+
+Their Developer Panel is on. To change that, from another terminal:
+
+  mise run virtual-mpcs:set <model> off    the Developer Panel is off: SSH refuses connections
+  mise run virtual-mpcs:set <model> keys   SSH accepts only keys, as when someone locked it down
+  mise run virtual-mpcs:set <model> hang   the MPC stops answering, as when it loses power
+  mise run virtual-mpcs:set <model> on     back to the Developer Panel's defaults
+
+Press Ctrl-C to stop them.
+MSG
+wait
