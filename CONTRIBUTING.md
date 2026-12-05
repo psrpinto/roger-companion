@@ -72,7 +72,7 @@ With Docker running, these tasks read an MPC update image (`.img`, from MPC 3.4 
 
 - `mise run firmware:info 3.10.1 1` shows the image's version, the models it installs on and its partitions.
 - `mise run firmware:list 3.10.1 1` lists every file in its root filesystem, with modes, owners, sizes and checksums. To compare two images: `diff <(mise run -q firmware:list 3.10.1 1) <(mise run -q firmware:list 3.10.1 2)`.
-- `mise run firmware:extract 3.10.1 1` puts its root filesystem in `.mise/firmware/data/3.10.1/extracted/MPC-3.10.1-Gen1-update/`. The files are yours, not root's, and on a disk that ignores case (macOS's default) a few names that differ only by case are lost; the task names them.
+- `mise run firmware:extract 3.10.1 1` puts its root filesystem in `.mise/firmware/data/3.10.1/extracted/MPC-3.10.1-Gen1-update/`. Gen 2 images keep the kernel and device trees in a boot partition of their own, which goes in a `-boot` folder next to it (`MPC-3.10.1-Gen2-update-boot/`), with its `kernel.fit` unpacked into `fit/`: the kernel, the initrd and each device tree, also decompiled to `.dts`. The files are yours, not root's, and on a disk that ignores case (macOS's default) a few names that differ only by case are lost; the task names them.
 
 ## Releasing
 

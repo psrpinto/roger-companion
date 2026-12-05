@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Extract an MPC update image's root filesystem into its version's extracted/ folder (needs Docker)"
+#MISE description="Extract an MPC update image's root filesystem, and Gen 2's boot partition, into its version's extracted/ folder (needs Docker)"
 #USAGE arg "<version>" help="MPC version, e.g. 3.10.1"
 #USAGE arg "<generation>" help="1 or 2: Akai publishes an image per generation" { choices "1" "2"; }
 set -euo pipefail
@@ -10,18 +10,26 @@ if [[ ! -f "$folder/$name.img" ]]; then
   echo "error: no $folder/$name.img; download it into that folder" >&2
   exit 1
 fi
+# Gen 2 keeps its kernel and device trees in a boot partition of their own,
+# extracted next to the root filesystem.
 out=$folder/extracted/$name
-if [[ -e "$out" && -n "$(ls -A "$out")" ]]; then
-  echo "error: $out isn't empty; delete it to extract again" >&2
-  exit 1
-fi
-mkdir -p "$out"
+outs=("$out")
+[[ $usage_generation == 2 ]] && outs+=("$out-boot")
+for o in "${outs[@]}"; do
+  if [[ -e "$o" && -n "$(ls -A "$o")" ]]; then
+    echo "error: $o isn't empty; delete it to extract again" >&2
+    exit 1
+  fi
+done
+mkdir -p "${outs[@]}"
+mounts=(-v "$PWD/$out:/out")
+[[ $usage_generation == 2 ]] && mounts+=(-v "$PWD/$out-boot:/out-boot")
 
 # Runs in Docker (see .mise/firmware), with the image's folder mounted
 # read-only. The files are owned by you; `firmware:list` shows the image's
 # owners and modes.
 tag="$APP_REPO/firmware"
 docker build -q -t "$tag" .mise/firmware >/dev/null
-docker run --rm -v "$PWD/$folder:/in:ro" -v "$PWD/$out:/out" \
+docker run --rm -v "$PWD/$folder:/in:ro" "${mounts[@]}" \
   -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   "$tag" extract "/in/$name.img"

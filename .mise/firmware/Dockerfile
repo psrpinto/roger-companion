@@ -6,7 +6,7 @@ RUN <<EOF
 set -eu
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  gcc libc6-dev liblzma-dev libssl-dev e2fsprogs xz-utils
+  gcc libc6-dev liblzma-dev libssl-dev e2fsprogs xz-utils device-tree-compiler
 rm -rf /var/lib/apt/lists/*
 EOF
 # The upstream repo has no licence, so the source is fetched here rather than
