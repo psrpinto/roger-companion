@@ -1,7 +1,9 @@
 package browser
 
 import (
+	"maps"
 	"runtime"
+	"slices"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
@@ -37,6 +39,48 @@ func (p *pane) showFolderMenu(at fyne.Position) {
 	p.list.Refresh()
 	p.updateActions()
 	p.showMenu(p.folderMenu(), at)
+}
+
+// showMenuAtSelection shows the right-click menu from the keyboard: the
+// actions on the items selected, below the first of them, or, with nothing
+// selected, the actions on the folder shown, at the top of the list.
+func (p *pane) showMenuAtSelection() {
+	if p.dir == "" {
+		return
+	}
+	d := fyne.CurrentApp().Driver()
+	if len(p.selected) == 0 {
+		p.showFolderMenu(d.AbsolutePositionForObject(p.list))
+		return
+	}
+	first := slices.Min(slices.Collect(maps.Keys(p.selected)))
+	p.list.ScrollTo(first)
+	at := d.AbsolutePositionForObject(p.list)
+	for r := range p.rows {
+		// A row the List keeps for later isn't in the window, which the
+		// driver reports as its top left corner.
+		if pos := d.AbsolutePositionForObject(r); r.id == first && r.Visible() && !pos.IsZero() {
+			at = pos.AddXY(0, r.Size().Height)
+			break
+		}
+	}
+	p.focusList()
+	p.showMenu(p.itemMenu(), at)
+}
+
+// isMenuKey says whether s opens the right-click menu: ⌃↩, as in Finder on
+// macOS 15 and later, or Shift+F10 or the Menu key, as on Windows and Linux.
+// Each works everywhere, since none does anything else here.
+func isMenuKey(s fyne.KeyboardShortcut) bool {
+	switch s.Key() {
+	case fyne.KeyReturn, fyne.KeyEnter:
+		return s.Mod() == fyne.KeyModifierControl
+	case fyne.KeyF10:
+		return s.Mod() == fyne.KeyModifierShift
+	case desktop.KeyMenu:
+		return s.Mod() == 0
+	}
+	return false
 }
 
 // itemMenu returns the actions on the items selected, and Open for a folder.
@@ -98,9 +142,14 @@ func deleteKeys() []fyne.KeyboardShortcut {
 	return []fyne.KeyboardShortcut{&desktop.CustomShortcut{KeyName: fyne.KeyDelete}}
 }
 
-// shortcut does the action on the items selected that s is one of the keys
+// shortcut shows the right-click menu if s is a key that opens it, and
+// otherwise does the action on the items selected that s is one of the keys
 // of, if it can be done now.
 func (p *pane) shortcut(s fyne.KeyboardShortcut) {
+	if isMenuKey(s) {
+		p.showMenuAtSelection()
+		return
+	}
 	for _, a := range []*action{p.copy, p.rename, p.remove} {
 		for _, k := range a.keys {
 			if k.Key() == s.Key() && k.Mod() == s.Mod() {

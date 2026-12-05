@@ -720,6 +720,76 @@ func TestShortcuts(t *testing.T) {
 	}
 }
 
+// TestMenuKeys checks that ⌃↩, Shift+F10 and the Menu key show the
+// right-click menu: below the first item selected, keeping the selection,
+// or, with nothing selected, the folder's.
+func TestMenuKeys(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kick.wav", "kick")
+	write(t, h.remote, "Snare.wav", "snare")
+	h.show()
+	p := h.v.remote
+	defer func(f func() fyne.KeyModifier) { keyModifiers = f }(keyModifiers)
+	var mods fyne.KeyModifier
+	keyModifiers = func() fyne.KeyModifier { return mods }
+	// menu returns the menu shown, closing it, or nil.
+	menu := func() *widget.PopUpMenu {
+		top := h.w.Canvas().Overlays().Top()
+		if top == nil {
+			return nil
+		}
+		h.w.Canvas().Overlays().Remove(top)
+		return find(top, func(*widget.PopUpMenu) bool { return true })
+	}
+	keys := map[string]func(){
+		"⌃↩": func() {
+			p.list.TypedShortcut(&desktop.CustomShortcut{KeyName: fyne.KeyReturn, Modifier: fyne.KeyModifierControl})
+		},
+		// The window sends a key held with Shift alone as a key.
+		"Shift+F10": func() {
+			mods = fyne.KeyModifierShift
+			p.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF10})
+			mods = 0
+		},
+		"Menu": func() { p.list.TypedKey(&fyne.KeyEvent{Name: desktop.KeyMenu}) },
+	}
+	for name, press := range keys {
+		p.selectAll()
+		press()
+		m := menu()
+		if m == nil || len(m.Items) != 3 {
+			t.Fatalf("%s: shown %v, want the menu of the items selected", name, m)
+		}
+		if got := p.selectedNames(); !slices.Equal(got, []string{"Kick.wav", "Snare.wav"}) {
+			t.Errorf("%s: selected %v after", name, got)
+		}
+		var first *row
+		for r := range p.rows {
+			if r.id == 0 && r.Visible() {
+				first = r
+			}
+		}
+		rowPos := fyne.CurrentApp().Driver().AbsolutePositionForObject(first)
+		if want := rowPos.Y + first.Size().Height; m.Position().Y != want {
+			t.Errorf("%s: menu at y %v, want %v, below the first row", name, m.Position().Y, want)
+		}
+
+		clear(p.selected)
+		press()
+		if m := menu(); m == nil || len(m.Items) != 2 {
+			t.Errorf("%s with nothing selected: shown %v, want the folder's menu", name, m)
+		}
+	}
+
+	// Other keys held with Shift don't show it.
+	mods = fyne.KeyModifierShift
+	p.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF9})
+	mods = 0
+	if m := menu(); m != nil {
+		t.Error("Shift+F9 showed the menu")
+	}
+}
+
 func TestEscCancels(t *testing.T) {
 	h := newHarness(t)
 	write(t, h.remote, "Kit.xpj", "kit")

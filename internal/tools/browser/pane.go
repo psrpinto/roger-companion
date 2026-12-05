@@ -714,7 +714,7 @@ func (p *pane) change(act func() (failed string, err error), selectNames ...stri
 // every item on Select All (⌘A on macOS, Ctrl+A elsewhere), calls onMove with
 // 1 or -1 on the Down and Up arrows, calls onMenu with where it was
 // right-clicked where there's no item, and calls onShortcut with the other
-// keys pressed, as shortcuts, those without a modifier included. The List's
+// keys pressed, as shortcuts, with the modifiers held down, if any. The List's
 // own keyboard handling
 // (a highlight the arrows move, Space to select it) is left out: the arrows
 // move the selection, as in Finder.
@@ -751,7 +751,8 @@ func (l *fileList) TypedKey(e *fyne.KeyEvent) {
 			}
 		}
 	default:
-		l.onShortcut(&desktop.CustomShortcut{KeyName: e.Name})
+		// The window sends keys held with Shift alone as keys.
+		l.onShortcut(&desktop.CustomShortcut{KeyName: e.Name, Modifier: keyModifiers()})
 	}
 }
 
