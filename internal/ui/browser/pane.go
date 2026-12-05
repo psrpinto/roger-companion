@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/lang"
@@ -52,13 +53,27 @@ type pane struct {
 	anchor   widget.ListItemID
 	// loads counts the listings started, so only the last one shows.
 	loads int
+	// dragging holds the items dragged, or nil, and dragAt is where the
+	// pointer was last, in the canvas. onDrag is told where they're
+	// dragged, and onDrop where they're dropped.
+	dragging []files.Entry
+	dragAt   fyne.Position
+	onDrag   func(items []files.Entry, at fyne.Position)
+	onDrop   func(items []files.Entry, at fyne.Position)
 
 	content fyne.CanvasObject
 	// listing holds the list, and what shows over it.
 	listing *fyne.Container
 	list    *fileList
-	crumbs  *breadcrumbs
-	status  *widget.Label
+	// target outlines where what's dragged would go if dropped here, in
+	// overlay, a layer over the pane.
+	target  *canvas.Rectangle
+	overlay *fyne.Container
+	// rows are the rows the list has shown items in, some of which it
+	// may not show any more.
+	rows   map[*row]bool
+	crumbs *breadcrumbs
+	status *widget.Label
 	// refused says the system didn't let the app list dir. refusal then
 	// shows why, and how to allow it, in place of the list.
 	refused bool
@@ -74,13 +89,21 @@ type pane struct {
 // offers the places it returns in a menu on the first breadcrumb, and shows
 // nothing outside them.
 func newPane(f files.FS, title, where, copyLabel string, left bool, places func() []place) *pane {
-	p := &pane{fs: f, place: where, places: places, selected: map[widget.ListItemID]bool{}, anchor: -1}
+	p := &pane{fs: f, place: where, places: places, selected: map[widget.ListItemID]bool{}, anchor: -1, rows: map[*row]bool{}}
 	p.ExtendBaseWidget(p)
 
 	p.list = newFileList(func() int { return len(p.entries) },
-		func() fyne.CanvasObject { return newRow(p.tapped, p.open) },
+		func() fyne.CanvasObject {
+			r := newRow(p.tapped, p.open)
+			r.drag, r.dragEnd = p.dragged, p.dragEnded
+			return r
+		},
 		func(id widget.ListItemID, o fyne.CanvasObject) {
-			o.(*row).set(id, p.entries[id], p.selected[id], p.selected[id-1], p.selected[id+1])
+			r := o.(*row)
+			// Only rows shown are updated: the List also makes rows
+			// just to measure them.
+			p.rows[r] = true
+			r.set(id, p.entries[id], p.selected[id], p.selected[id-1], p.selected[id+1])
 		},
 		p.openSelected, p.selectAll)
 	// The List draws its separators over its rows, so they would cross the
@@ -150,6 +173,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		p.copy.IconPlacement = widget.ButtonIconTrailingText
 		actions = container.NewHBox(edits, layout.NewSpacer(), p.copy)
 	}
+	p.target, p.overlay = newDropTarget()
 	p.listing = container.NewStack(p.list, p.refusal)
 	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, p.listing)
 	p.updateActions()
@@ -157,7 +181,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 }
 
 func (p *pane) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(p.content)
+	return widget.NewSimpleRenderer(container.NewStack(p.content, p.overlay))
 }
 
 // start lists the folder the files start in: the first place, if the pane

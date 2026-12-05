@@ -85,6 +85,8 @@ const (
 	NoSpace
 	// ReadOnly means the place can't be changed.
 	ReadOnly
+	// OtherDrive means a rename would move a file to another drive.
+	OtherDrive
 	// Refused means the MPC refused without saying why. Its SFTP server
 	// reports a read-only place or a full disk this way.
 	Refused
@@ -108,6 +110,8 @@ func ProblemOf(err error) Problem {
 		return NoSpace
 	case errors.Is(err, syscall.EROFS):
 		return ReadOnly
+	case errors.Is(err, syscall.EXDEV):
+		return OtherDrive
 	case errors.As(err, &status):
 		switch status.FxCode() {
 		case sftp.ErrSSHFxNoSuchFile:

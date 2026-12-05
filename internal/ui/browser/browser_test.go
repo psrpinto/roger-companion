@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -889,10 +890,221 @@ func TestReadOnlyPlace(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(factory, "Sounds", "Song.wav")); err == nil || !p.status.Visible() {
 		t.Errorf("a drop copied to the read-only place, or said nothing (status shown: %v)", p.status.Visible())
 	}
+	p.hideStatus()
+	r := h.dragTo(h.v.local, "Song.wav", p, true)
+	if p.target.Visible() {
+		t.Error("the read-only place shows it would take what's dragged")
+	}
+	r.DragEnd()
+	h.idle()
+	if _, err := os.Stat(filepath.Join(factory, "Sounds", "Song.wav")); err == nil || !p.status.Visible() {
+		t.Errorf("a drag copied to the read-only place, or said nothing (status shown: %v)", p.status.Visible())
+	}
+	// Nothing moves within it either.
+	p.hideStatus()
+	h.dragAt(p, "Kick.wav", h.crumbAt(p, "Factory content"), false)
+	if !p.status.Visible() {
+		t.Error("a move in the read-only place said nothing")
+	}
+	if _, err := os.Stat(filepath.Join(factory, "Kick.wav")); err == nil {
+		t.Error("a move in the read-only place moved")
+	}
 	test.Tap(p.copy)
 	h.idle()
 	h.until(func() bool { return slices.Contains(names(h.v.local), "Kick.wav") })
 	if got := read(t, h.local, "Kick.wav"); got != "kick" {
 		t.Errorf("copied %q from the read-only place", got)
+	}
+}
+
+// dragTo drags the item named name in from over to's list, below its items,
+// as the pointer would, and returns the row dragged. It drops it there unless
+// held is true.
+func (h *harness) dragTo(from *pane, name string, to *pane, held bool) *row {
+	h.t.Helper()
+	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(to.listing).Add(fyne.NewPos(to.listing.Size().Width/2, to.listing.Size().Height-10))
+	return h.dragAt(from, name, at, held)
+}
+
+// dragAt drags the item named name in from to at, a position in the canvas,
+// and returns the row dragged. It drops it there unless held is true.
+func (h *harness) dragAt(from *pane, name string, at fyne.Position, held bool) *row {
+	h.t.Helper()
+	i := slices.Index(names(from), name)
+	r := find(from.list, func(r *row) bool { return r.id == i && r.Visible() })
+	if r == nil {
+		h.t.Fatalf("no row of %s shown", name)
+	}
+	for _, step := range []fyne.Position{fyne.CurrentApp().Driver().AbsolutePositionForObject(r), at} {
+		r.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{AbsolutePosition: step}})
+	}
+	if !held {
+		r.DragEnd()
+	}
+	return r
+}
+
+// rowAt returns the middle of the row of the item named name in p, in the
+// canvas.
+func (h *harness) rowAt(p *pane, name string) fyne.Position {
+	h.t.Helper()
+	i := slices.Index(names(p), name)
+	r := find(p.list, func(r *row) bool { return r.id == i && r.Visible() })
+	if r == nil {
+		h.t.Fatalf("no row of %s shown", name)
+	}
+	return fyne.CurrentApp().Driver().AbsolutePositionForObject(r).Add(fyne.NewPos(r.Size().Width/2, r.Size().Height/2))
+}
+
+// crumbAt returns the middle of p's breadcrumb named name, in the canvas.
+func (h *harness) crumbAt(p *pane, name string) fyne.Position {
+	h.t.Helper()
+	i := slices.Index(p.crumbs.names(), name)
+	if i < 0 || !p.crumbs.items[i].Visible() {
+		h.t.Fatalf("no crumb %s shown in %v", name, p.crumbs.names())
+	}
+	o := p.crumbs.items[i]
+	return fyne.CurrentApp().Driver().AbsolutePositionForObject(o).Add(fyne.NewPos(o.Size().Width/2, o.Size().Height/2))
+}
+
+// TestDrag checks that items dragged from one pane to the other are copied
+// there, as the copy buttons copy them: an item not selected on its own,
+// otherwise everything selected.
+func TestDrag(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.local, "Kick.wav", "kick")
+	write(t, h.local, "Snare.wav", "snare")
+	write(t, h.local, "Project/Kit.xpj", "kit")
+	h.show()
+	p := h.v.local
+
+	// While dragged, the item shows next to the pointer, and the MPC's
+	// pane shows it would take it.
+	selectName(t, p, "Project")
+	r := h.dragTo(p, "Kick.wav", h.v.remote, true)
+	if got := p.selectedNames(); !slices.Equal(got, []string{"Kick.wav"}) {
+		t.Errorf("dragging an item not selected selected %v", got)
+	}
+	if !h.v.drag.card.Visible() || h.v.drag.label.Text != "Kick.wav" {
+		t.Errorf("drag card shown %v, saying %q", h.v.drag.card.Visible(), h.v.drag.label.Text)
+	}
+	if !h.v.remote.target.Visible() || p.target.Visible() {
+		t.Errorf("drop target shown on the MPC's pane %v, on this device's %v", h.v.remote.target.Visible(), p.target.Visible())
+	}
+	r.DragEnd()
+	if h.v.drag.card.Visible() || h.v.remote.target.Visible() {
+		t.Error("the drag still shows after the drop")
+	}
+	h.idle()
+	h.until(func() bool { return slices.Contains(names(h.v.remote), "Kick.wav") })
+
+	// Dragging one of the items selected drags them all.
+	selectName(t, p, "Project")
+	p.choose(slices.Index(names(p), "Snare.wav"), fyne.KeyModifierShortcutDefault)
+	h.dragTo(p, "Snare.wav", h.v.remote, false)
+	h.idle()
+	h.until(func() bool { return len(h.v.remote.selected) == 2 })
+	if got := read(t, h.remote, "Project/Kit.xpj"); got != "kit" {
+		t.Errorf("Kit.xpj = %q", got)
+	}
+
+	// Dropped on the pane it came from, nothing is copied.
+	h.dragTo(h.v.remote, "Kick.wav", h.v.remote, false)
+	if h.v.queue.cancel != nil || len(h.v.queue.waiting) > 0 {
+		t.Error("a drop on the pane dragged from copied")
+	}
+	// And back: the MPC's items are dragged to this device.
+	write(t, h.remote, "Song.wav", "song")
+	h.v.remote.reload()
+	h.until(func() bool { return slices.Contains(names(h.v.remote), "Song.wav") })
+	h.dragTo(h.v.remote, "Song.wav", p, false)
+	h.idle()
+	h.until(func() bool { return slices.Contains(names(p), "Song.wav") })
+}
+
+// TestDragWithin checks that items dragged within a pane are moved: into a
+// folder listed, or up, into a breadcrumb's folder. Dropped on themselves, or
+// on the folder they're in, they stay.
+func TestDragWithin(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kick.wav", "kick")
+	write(t, h.remote, "Snare.wav", "snare")
+	write(t, h.remote, "Sounds/Hat.wav", "hat")
+	h.show()
+	p := h.v.remote
+
+	// Into a folder: it's outlined while the items are over it.
+	selectName(t, p, "Kick.wav")
+	p.choose(slices.Index(names(p), "Snare.wav"), fyne.KeyModifierShortcutDefault)
+	r := h.dragAt(p, "Kick.wav", h.rowAt(p, "Sounds"), true)
+	if !p.target.Visible() || h.v.local.target.Visible() {
+		t.Errorf("drop target shown on the MPC's pane %v, on this device's %v", p.target.Visible(), h.v.local.target.Visible())
+	}
+	r.DragEnd()
+	h.until(func() bool { return slices.Equal(names(p), []string{"Sounds"}) })
+	for _, name := range []string{"Sounds/Kick.wav", "Sounds/Snare.wav"} {
+		if _, err := os.Stat(filepath.Join(h.remote, name)); err != nil {
+			t.Errorf("%s wasn't moved: %v", name, err)
+		}
+	}
+
+	// A folder on itself, or an item on the folder it's in, stays.
+	h.dragAt(p, "Sounds", h.rowAt(p, "Sounds"), false)
+	h.dragTo(p, "Sounds", p, false)
+	if p.target.Visible() || p.status.Visible() {
+		t.Error("a drop where the item is did something")
+	}
+
+	// Up, onto the place's breadcrumb.
+	p.open(0)
+	h.until(func() bool { return p.dir == filepath.Join(h.remote, "Sounds") })
+	h.dragAt(p, "Hat.wav", h.crumbAt(p, "Internal storage"), false)
+	h.until(func() bool { return !slices.Contains(names(p), "Hat.wav") })
+	if got := read(t, h.remote, "Hat.wav"); got != "hat" {
+		t.Errorf("Hat.wav = %q after moving it up", got)
+	}
+
+	// Something with the name already there: nothing moves, and the
+	// status says why.
+	write(t, h.remote, "Kick.wav", "other")
+	h.dragAt(p, "Kick.wav", h.crumbAt(p, "Internal storage"), false)
+	h.until(func() bool { return p.status.Visible() })
+	if got := read(t, h.remote, "Sounds/Kick.wav"); got != "kick" {
+		t.Errorf("Sounds/Kick.wav = %q", got)
+	}
+
+	// Dragged to a folder in the other pane, items are copied into it.
+	write(t, h.local, "Loops/Old.wav", "old")
+	h.v.local.reload()
+	h.until(func() bool { return slices.Contains(names(h.v.local), "Loops") })
+	h.dragAt(p, "Snare.wav", h.rowAt(h.v.local, "Loops"), false)
+	h.idle()
+	h.until(func() bool {
+		_, err := os.Stat(filepath.Join(h.local, "Loops", "Snare.wav"))
+		return err == nil
+	})
+}
+
+// TestDragScrolled checks that a drop finds the folder under the pointer in
+// a list scrolled down, and not a row the list no longer shows.
+func TestDragScrolled(t *testing.T) {
+	h := newHarness(t)
+	for i := range 40 {
+		if err := os.Mkdir(filepath.Join(h.remote, fmt.Sprintf("Folder %02d", i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, h.remote, "Kick.wav", "kick")
+	h.show()
+	p := h.v.remote
+	p.list.ScrollToBottom()
+	at := h.rowAt(p, "Folder 38")
+	if id, _, _, ok := p.itemAt(at); !ok || p.entries[id].Name != "Folder 38" {
+		t.Fatalf("found item %d (%v) under Folder 38", id, ok)
+	}
+	h.dragAt(p, "Kick.wav", at, false)
+	h.until(func() bool { return !slices.Contains(names(p), "Kick.wav") })
+	if got := read(t, h.remote, "Folder 38/Kick.wav"); got != "kick" {
+		t.Errorf("Folder 38/Kick.wav = %q", got)
 	}
 }

@@ -24,6 +24,8 @@ func describe(failed string, err error) string {
 		reason = lang.L("There's no space left.")
 	case files.ReadOnly:
 		reason = lang.L("That place is read-only.")
+	case files.OtherDrive:
+		reason = lang.L("It can't be moved to another drive.")
 	case files.Refused:
 		reason = lang.L("The MPC refused. That place may be read-only, or full.")
 	case files.Lost:

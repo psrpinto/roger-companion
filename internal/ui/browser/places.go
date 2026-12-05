@@ -52,11 +52,22 @@ func (p *pane) within(dir string) bool {
 // writable says whether the pane can change the folder it shows: it shows
 // one, the system let the app list it, and it isn't in a read-only place.
 func (p *pane) writable() bool {
-	if p.dir == "" || p.refused {
-		return false
+	return p.writableAt(p.dir)
+}
+
+// writableAt says whether files can be changed in dir, a folder the pane
+// shows or one in or above it.
+func (p *pane) writableAt(dir string) bool {
+	return dir != "" && !p.refused && p.readOnlyAt(dir) == nil
+}
+
+// readOnlyAt returns the read-only place dir is in, the innermost place
+// counting, or nil.
+func (p *pane) readOnlyAt(dir string) *place {
+	if r := p.placeOf(dir); r != nil && r.readOnly {
+		return r
 	}
-	r := p.placeOf(p.dir)
-	return r == nil || !r.readOnly
+	return nil
 }
 
 // placeOf returns the place dir is in, the innermost if there are several,

@@ -97,6 +97,21 @@ func (b *breadcrumbs) set(crumbs []crumb, menu *fyne.Menu) {
 	b.box.Refresh()
 }
 
+// crumbAt returns the folder of the crumb at at, a position in the canvas,
+// and where the crumb is, if one is shown there.
+func (b *breadcrumbs) crumbAt(at fyne.Position) (path string, pos fyne.Position, size fyne.Size, ok bool) {
+	d := fyne.CurrentApp().Driver()
+	for i, o := range b.items {
+		if !o.Visible() {
+			continue
+		}
+		if p, s := d.AbsolutePositionForObject(o), o.Size(); inside(at, p, s) {
+			return b.crumbs[i].path, p, s, true
+		}
+	}
+	return "", pos, size, false
+}
+
 // names returns the crumbs' names.
 func (b *breadcrumbs) names() []string {
 	names := make([]string, len(b.crumbs))

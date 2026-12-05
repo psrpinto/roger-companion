@@ -65,8 +65,9 @@ func header() fyne.CanvasObject {
 }
 
 // row is a file or folder in a listing. A tap selects it, and a second one
-// soon after opens it, as in Fyne's file dialog. It shows whether it's
-// selected itself, since the pane keeps the selection rather than the list.
+// soon after opens it, as in Fyne's file dialog. It can be dragged. It shows
+// whether it's selected itself, since the pane keeps the selection rather
+// than the list.
 type row struct {
 	widget.BaseWidget
 	// background shows the row is selected. When the row below is selected
@@ -79,10 +80,12 @@ type row struct {
 	icon                 *widget.Icon
 	name, size, modified *widget.Label
 	// id is the item shown. choose selects it, with the modifier keys held
-	// down, and open opens it.
+	// down, and open opens it. drag, if set, drags it, and dragEnd drops it.
 	id         widget.ListItemID
 	choose     func(widget.ListItemID, fyne.KeyModifier)
 	open       func(widget.ListItemID)
+	drag       func(widget.ListItemID, *fyne.DragEvent)
+	dragEnd    func()
 	lastTapped time.Time
 }
 
@@ -194,6 +197,19 @@ func (r *row) Tapped(*fyne.PointEvent) {
 		now = time.Time{}
 	}
 	r.lastTapped = now
+}
+
+func (r *row) Dragged(e *fyne.DragEvent) {
+	if r.drag != nil {
+		r.drag(r.id, e)
+	}
+}
+
+func (r *row) DragEnd() {
+	r.lastTapped = time.Time{}
+	if r.dragEnd != nil {
+		r.dragEnd()
+	}
 }
 
 // formatSize returns n bytes in the units Finder and Explorer use, in

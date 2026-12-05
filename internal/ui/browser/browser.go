@@ -34,6 +34,8 @@ type view struct {
 	// nil until the MPC's files are open.
 	local, remote *pane
 	queue         *queue
+	// drag shows what's dragged from one pane to the other.
+	drag *dragCard
 	// placesOf returns the places of the MPC's files f, the whole system
 	// included if system is true. Tests replace it.
 	placesOf func(f files.FS, system bool) []place
@@ -94,12 +96,17 @@ func (v *view) show(local, remote files.FS) {
 	v.remote.hidden = systemFiles()
 	v.local.access = folderAccess
 	v.local.other, v.remote.other = v.remote, v.local
-	v.local.onCopy = func(paths []string) { v.copy(v.local, paths, v.remote) }
-	v.remote.onCopy = func(paths []string) { v.copy(v.remote, paths, v.local) }
+	v.local.onCopy = func(paths []string) { v.copy(v.local, paths, v.remote, v.remote.dir) }
+	v.remote.onCopy = func(paths []string) { v.copy(v.remote, paths, v.local, v.local.dir) }
+	v.drag = newDragCard()
+	for _, p := range []*pane{v.local, v.remote} {
+		p.onDrag = func(items []files.Entry, at fyne.Position) { v.dragged(p, items, at) }
+		p.onDrop = func(items []files.Entry, at fyne.Position) { v.dropped(p, items, at) }
+	}
 	// The copies show over the MPC's files, above its buttons.
 	v.remote.listing.Add(v.queue.view)
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
-	v.body.Objects = []fyne.CanvasObject{split}
+	v.body.Objects = []fyne.CanvasObject{split, v.drag.layer}
 	v.body.Refresh()
 	v.local.start()
 	v.remote.start()
@@ -122,10 +129,6 @@ func (v *view) Dropped(uris []fyne.URI) {
 	if v.remote == nil {
 		return
 	}
-	if r := v.remote.placeOf(v.remote.dir); r != nil && r.readOnly {
-		v.remote.showStatus(lang.L("Can't copy to {{.Place}}: it's read-only.", map[string]any{"Place": r.name}))
-		return
-	}
 	var paths []string
 	for _, u := range uris {
 		if u.Scheme() == storage.NewFileURI("/").Scheme() {
@@ -133,18 +136,28 @@ func (v *view) Dropped(uris []fyne.URI) {
 		}
 	}
 	if len(paths) > 0 {
-		v.copy(v.local, paths, v.remote)
+		v.drop(v.local, paths, v.remote, v.remote.dir)
 	}
 }
 
-// copy copies the items at paths in from to the folder to shows, as one
-// copy. If something there has the name of one of them, it asks whether to
-// replace them first, once.
-func (v *view) copy(from *pane, paths []string, to *pane) {
-	if !to.writable() {
+// drop copies the items at paths in from, dropped on to, to dir, a folder
+// in it, or says why it can't if it's read-only.
+func (v *view) drop(from *pane, paths []string, to *pane, dir string) {
+	if r := to.readOnlyAt(dir); r != nil {
+		to.showStatus(lang.L("Can't copy to {{.Place}}: it's read-only.", map[string]any{"Place": r.name}))
 		return
 	}
-	j := job{from: from, paths: paths, to: to, dir: to.dir}
+	v.copy(from, paths, to, dir)
+}
+
+// copy copies the items at paths in from to dir, a folder in to, as one
+// copy. If something there has the name of one of them, it asks whether to
+// replace them first, once.
+func (v *view) copy(from *pane, paths []string, to *pane, dir string) {
+	if !to.writableAt(dir) {
+		return
+	}
+	j := job{from: from, paths: paths, to: to, dir: dir}
 	go func() {
 		clashes := clashing(from.fs, paths, to.fs, j.dir)
 		do(func() {
