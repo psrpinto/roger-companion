@@ -73,7 +73,9 @@ func (p *pane) showDropTarget(shown bool, pos fyne.Position, size fyne.Size) {
 	p.target.Move(pos.Subtract(fyne.CurrentApp().Driver().AbsolutePositionForObject(p.overlay)))
 	p.target.Resize(size)
 	p.target.Show()
-	p.target.Refresh()
+	// The layer, not the outline: Fyne repaints an object only once it has
+	// drawn it, which it never does while it's hidden.
+	p.overlay.Refresh()
 }
 
 // newDropTarget returns the outline of where what's dragged would go, in a
@@ -154,6 +156,9 @@ func (d *dragCard) show(items []files.Entry, at fyne.Position) {
 	pos.Y = max(0, min(pos.Y, bounds.Height-size.Height))
 	d.card.Move(pos)
 	d.card.Show()
+	// Fyne repaints an object only once it has drawn it, which it never
+	// does while it's hidden, so the layer is refreshed.
+	d.layer.Refresh()
 }
 
 func (d *dragCard) hide() {
