@@ -156,13 +156,13 @@ func selectName(t *testing.T, p *pane, name string) {
 }
 
 // overlayButton returns the button labelled text in the dialog shown.
-func (h *harness) overlayButton(text string) *widget.Button {
+func (h *harness) overlayButton(text string) *dialogs.Button {
 	h.t.Helper()
 	top := h.w.Canvas().Overlays().Top()
 	if top == nil {
 		h.t.Fatal("no dialog shown")
 	}
-	b := find(top, func(b *widget.Button) bool { return b.Text == text })
+	b := find(top, func(b *dialogs.Button) bool { return b.Text == text })
 	if b == nil {
 		h.t.Fatalf("no %q button in the dialog", text)
 	}
@@ -820,13 +820,66 @@ func TestEscCancels(t *testing.T) {
 		t.Fatal("Esc didn't close the rename dialog")
 	}
 
-	// Confirmations have no focus: the window passes Esc on.
+	// A confirmation's action has the focus, so it takes Esc itself.
 	p.remove.run()
-	if !dialogs.DismissTop() || h.w.Canvas().Overlays().Top() != nil {
+	h.w.Canvas().Focused().TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	if h.w.Canvas().Overlays().Top() != nil {
 		t.Fatal("Esc didn't close the delete dialog")
 	}
 	if _, err := os.Stat(filepath.Join(h.remote, "Kit.xpj")); err != nil {
 		t.Errorf("Kit.xpj changed after Esc: %v", err)
+	}
+}
+
+func TestDialogKeys(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kit.xpj", "kit")
+	h.show()
+	p := h.v.remote
+	selectName(t, p, "Kit.xpj")
+	press := func(name fyne.KeyName) { h.w.Canvas().Focused().TypedKey(&fyne.KeyEvent{Name: name}) }
+	focused := func() string {
+		b, ok := h.w.Canvas().Focused().(*dialogs.Button)
+		if !ok {
+			t.Fatalf("%T has the focus, want a dialog button", h.w.Canvas().Focused())
+		}
+		return b.Text
+	}
+
+	// The action has the focus; Left and Right move it, stopping at the ends.
+	p.remove.run()
+	for _, step := range []struct {
+		key  fyne.KeyName
+		want string
+	}{
+		{"", lang.L("Delete")},
+		{fyne.KeyRight, lang.L("Delete")},
+		{fyne.KeyLeft, lang.L("Cancel")},
+		{fyne.KeyLeft, lang.L("Cancel")},
+		{fyne.KeyRight, lang.L("Delete")},
+		{fyne.KeyLeft, lang.L("Cancel")},
+	} {
+		if step.key != "" {
+			press(step.key)
+		}
+		if got := focused(); got != step.want {
+			t.Fatalf("after %q, %s has the focus, want %s", step.key, got, step.want)
+		}
+	}
+
+	// Return presses the one with the focus.
+	press(fyne.KeyReturn)
+	if h.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("Return on Cancel didn't close the dialog")
+	}
+	if _, err := os.Stat(filepath.Join(h.remote, "Kit.xpj")); err != nil {
+		t.Fatalf("Kit.xpj changed after Cancel: %v", err)
+	}
+	p.remove.run()
+	press(fyne.KeyReturn)
+	h.until(func() bool { return !slices.Contains(names(p), "Kit.xpj") })
+	if _, err := os.Stat(filepath.Join(h.remote, "Kit.xpj")); !os.IsNotExist(err) {
+		t.Errorf("Return on Delete didn't delete Kit.xpj: %v", err)
 	}
 }
 

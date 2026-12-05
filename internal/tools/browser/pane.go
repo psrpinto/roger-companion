@@ -17,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"github.com/psrpinto/roger-companion/internal/files"
+	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 )
 
@@ -569,7 +570,7 @@ func (p *pane) askDelete() {
 		return
 	}
 	title, message := p.deleteQuestion(items)
-	askConfirm(windowOf(p), title, message, lang.L("Delete"), widget.DangerImportance, func() {
+	askConfirm(windowOf(p), title, message, lang.L("Delete"), func() {
 		dir := p.dir
 		p.change(func() (string, error) {
 			for _, e := range items {
@@ -616,8 +617,7 @@ func (p *pane) askName(title, confirm, name string, done func(string)) {
 	problem.Wrapping = fyne.TextWrapWord
 	problem.Importance = widget.DangerImportance
 	problem.Hide()
-	ok := widget.NewButton(confirm, nil)
-	ok.Importance = widget.HighImportance
+	ok := dialogs.NewButton(confirm, nil)
 	d := newDialog(windowOf(p), title, container.NewVBox(entry, problem), ok)
 	// An empty name only disables the button: saying "Type a name" before
 	// the user typed anything would be a scold.

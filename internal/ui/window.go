@@ -143,10 +143,10 @@ func NewWindow(ctx context.Context, a fyne.App, updates *settings.Updates, chang
 		viewItems = append(viewItems, item)
 	}
 	viewItems = append(viewItems, fyne.NewMenuItemSeparator(), w.backItem)
-	// Esc only reaches the canvas while no widget has focus. It dismisses
-	// a dialog first, as its Cancel button would.
+	// Keys only reach the canvas while no widget has focus. A dialog
+	// takes them first: Esc dismisses it, as its Cancel button would.
 	w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
-		if e.Name == fyne.KeyEscape && !dialogs.DismissTop() {
+		if !dialogs.TypedKey(w.Canvas(), e) && e.Name == fyne.KeyEscape {
 			w.goBack()
 		}
 	})

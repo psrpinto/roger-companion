@@ -167,7 +167,7 @@ func (v *view) copy(from *pane, paths []string, to *pane, dir string) {
 				return
 			}
 			title, message := replaceQuestion(clashes)
-			askConfirm(windowOf(v), title, message, lang.L("Replace"), widget.HighImportance, func() { v.queue.add(j) })
+			askConfirm(windowOf(v), title, message, lang.L("Replace"), func() { v.queue.add(j) })
 		})
 	}()
 }
