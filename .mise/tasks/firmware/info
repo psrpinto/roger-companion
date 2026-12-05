@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+#MISE description="Show an MPC update image's header: version, compatible models and partition (needs Docker)"
+#USAGE arg "<image>" help="The update image (.img)"
+set -euo pipefail
+
+# Runs in Docker (see .mise/firmware), with the image's folder mounted read-only.
+image=$(cd "${MISE_ORIGINAL_CWD:-.}" && realpath "$usage_image")
+tag="$APP_REPO/firmware"
+docker build -q -t "$tag" .mise/firmware >/dev/null
+docker run --rm -v "$(dirname "$image"):/in:ro" "$tag" info "/in/$(basename "$image")"

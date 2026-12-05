@@ -66,6 +66,14 @@ To change one's state, from another terminal, run `mise run dev:virtual-mpcs:set
 - `hang`: the MPC stops answering, as when it loses power.
 - `on`: the Developer Panel is on (the default).
 
+### Inspecting firmware images
+
+With Docker running, these tasks read an MPC update image (`.img`, from MPC 3.4 on). Keep images in `.mise/firmware/data/`, which git ignores:
+
+- `mise run firmware:info <image>` shows its version, the models it installs on and its partitions.
+- `mise run firmware:list <image>` lists every file in its root filesystem, with modes, owners, sizes and checksums. To compare two images: `diff <(mise run -q firmware:list a.img) <(mise run -q firmware:list b.img)`.
+- `mise run firmware:extract <image> <folder>` puts its root filesystem in a folder. The files are yours, not root's, and on a disk that ignores case (macOS's default) a few names that differ only by case are lost; the task names them.
+
 ## Releasing
 
 As you make user-facing changes, note them under `## [Unreleased]` in `CHANGELOG.md`. The app shows these notes too, so stick to Markdown it renders: headings, lists, bold, code and links, but no tables or images. Write menu paths with › (Settings › Updates), not →: the app's font lacks →, and its fallback draws the space after it too wide. To release, e.g. 0.1.0:

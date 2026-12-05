@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+#MISE description="Extract an MPC update image's root filesystem into a folder (needs Docker)"
+#USAGE arg "<image>" help="The update image (.img)"
+#USAGE arg "<folder>" help="Where to put the files; must be empty or not exist"
+set -euo pipefail
+
+cd "${MISE_ORIGINAL_CWD:-.}"
+image=$(realpath "$usage_image")
+if [[ -e "$usage_folder" && -n "$(ls -A "$usage_folder")" ]]; then
+  echo "error: $usage_folder isn't empty" >&2
+  exit 1
+fi
+mkdir -p "$usage_folder"
+out=$(realpath "$usage_folder")
+cd "$MISE_PROJECT_ROOT"
+
+# Runs in Docker (see .mise/firmware), with the image's folder mounted
+# read-only. The files are owned by you; `firmware:list` shows the image's
+# owners and modes.
+tag="$APP_REPO/firmware"
+docker build -q -t "$tag" .mise/firmware >/dev/null
+docker run --rm -v "$(dirname "$image"):/in:ro" -v "$out:/out" \
+  -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+  "$tag" extract "/in/$(basename "$image")"
