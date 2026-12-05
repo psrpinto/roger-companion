@@ -100,7 +100,9 @@ func (p *pane) itemMenu() *fyne.Menu {
 
 // folderMenu returns the actions on the folder shown.
 func (p *pane) folderMenu() *fyne.Menu {
-	return fyne.NewMenu("", buttonItem(lang.L("New folder"), p.newFolder), buttonItem(lang.L("Refresh"), p.refresh))
+	newFolder := buttonItem(lang.L("New folder"), p.newFolder)
+	newFolder.Shortcut = newFolderKeys[0]
+	return fyne.NewMenu("", newFolder, buttonItem(lang.L("Refresh"), p.refresh))
 }
 
 // action is something the right-click menu offers on the items selected:
@@ -124,6 +126,18 @@ func (a *action) menuItem() *fyne.MenuItem {
 	return item
 }
 
+// copyKeys copy the items selected to the other pane: F5, as in Total
+// Commander, Midnight Commander, WinSCP and ForkLift.
+var copyKeys = []fyne.KeyboardShortcut{&desktop.CustomShortcut{KeyName: fyne.KeyF5}}
+
+// newFolderKeys create a folder in the folder shown: ⇧⌘N, as in Finder
+// (Ctrl+Shift+N elsewhere, as in Explorer), and F7, as in the commanders
+// copyKeys follows.
+var newFolderKeys = []fyne.KeyboardShortcut{
+	&desktop.CustomShortcut{KeyName: fyne.KeyN, Modifier: fyne.KeyModifierShortcutDefault | fyne.KeyModifierShift},
+	&desktop.CustomShortcut{KeyName: fyne.KeyF7},
+}
+
 // renameKeys rename the item selected: F2, as in Explorer and Linux's file
 // managers. Finder's Return opens the item selected here, as in Explorer.
 var renameKeys = []fyne.KeyboardShortcut{&desktop.CustomShortcut{KeyName: fyne.KeyF2}}
@@ -143,23 +157,37 @@ func deleteKeys() []fyne.KeyboardShortcut {
 }
 
 // shortcut shows the right-click menu if s is a key that opens it, and
-// otherwise does the action on the items selected that s is one of the keys
-// of, if it can be done now.
+// otherwise does the action that s is one of the keys of, if it can be done
+// now.
 func (p *pane) shortcut(s fyne.KeyboardShortcut) {
-	if isMenuKey(s) {
+	switch {
+	case isMenuKey(s):
 		p.showMenuAtSelection()
+		return
+	case isOneOf(s, newFolderKeys):
+		if !p.newFolder.Disabled() {
+			p.askNewFolder()
+		}
 		return
 	}
 	for _, a := range []*action{p.copy, p.rename, p.remove} {
-		for _, k := range a.keys {
-			if k.Key() == s.Key() && k.Mod() == s.Mod() {
-				if !a.disabled {
-					a.run()
-				}
-				return
+		if isOneOf(s, a.keys) {
+			if !a.disabled {
+				a.run()
 			}
+			return
 		}
 	}
+}
+
+// isOneOf says whether s is one of keys.
+func isOneOf(s fyne.KeyboardShortcut, keys []fyne.KeyboardShortcut) bool {
+	for _, k := range keys {
+		if k.Key() == s.Key() && k.Mod() == s.Mod() {
+			return true
+		}
+	}
+	return false
 }
 
 // buttonItem returns a menu item labelled label that does what b does,

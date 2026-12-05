@@ -127,7 +127,7 @@ func newPane(f files.FS, title, where, copyLabel string, places func() []place) 
 		b.Importance = widget.LowImportance
 	}
 
-	p.copy = &action{label: copyLabel, run: func() {
+	p.copy = &action{label: copyLabel, keys: copyKeys, run: func() {
 		if paths := p.selectedPaths(); len(paths) > 0 {
 			p.onCopy(paths)
 		}

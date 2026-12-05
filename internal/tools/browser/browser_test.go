@@ -661,8 +661,9 @@ func TestChanges(t *testing.T) {
 	}
 }
 
-// TestShortcuts checks that F2 renames the item selected and the delete keys
-// delete those selected, only when they can, and that the right-click menu
+// TestShortcuts checks that F2 renames the item selected, the delete keys
+// delete those selected, F5 copies them to the other pane and ⇧⌘N and F7 ask
+// for a new folder's name, only when they can, and that the right-click menu
 // shows these keys.
 func TestShortcuts(t *testing.T) {
 	h := newHarness(t)
@@ -703,7 +704,7 @@ func TestShortcuts(t *testing.T) {
 		}
 	}
 	m := p.itemMenu()
-	if m.Items[1].Shortcut != renameKeys[0] || m.Items[2].Shortcut == nil || m.Items[2].Shortcut.ShortcutName() != deleteKeys()[0].ShortcutName() {
+	if m.Items[0].Shortcut != copyKeys[0] || m.Items[1].Shortcut != renameKeys[0] || m.Items[2].Shortcut == nil || m.Items[2].Shortcut.ShortcutName() != deleteKeys()[0].ShortcutName() {
 		t.Error("the menu doesn't show the shortcuts")
 	}
 
@@ -717,6 +718,19 @@ func TestShortcuts(t *testing.T) {
 	press(deleteKeys()[0])
 	if got := asked(); got != "delete" {
 		t.Errorf("the delete key with two items selected asked %q", got)
+	}
+
+	press(copyKeys[0])
+	h.until(func() bool { return slices.Equal(names(h.v.local), []string{"Kick.wav", "Snare.wav"}) })
+
+	for _, k := range newFolderKeys {
+		press(k)
+		if got := asked(); got != "rename" {
+			t.Errorf("%s asked %q, want a name", k.ShortcutName(), got)
+		}
+	}
+	if got := p.folderMenu().Items[0].Shortcut; got != newFolderKeys[0] {
+		t.Errorf("the folder's menu shows %v for New folder", got)
 	}
 }
 
