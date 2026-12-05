@@ -1,13 +1,20 @@
 #!/usr/bin/env bash
 #MISE description="List every file in an MPC update image's root filesystem, to compare images with diff (needs Docker)"
-#USAGE arg "<image>" help="The update image (.img)"
+#USAGE arg "<version>" help="MPC version, e.g. 3.10.1"
+#USAGE arg "<generation>" help="1 or 2: Akai publishes an image per generation" { choices "1" "2"; }
 set -euo pipefail
+
+folder=.mise/firmware/data/$usage_version
+name=MPC-$usage_version-Gen$usage_generation-update
+if [[ ! -f "$folder/$name.img" ]]; then
+  echo "error: no $folder/$name.img; download it into that folder" >&2
+  exit 1
+fi
 
 # One line per file, sorted by path, tab-separated: path, type (f, d, l),
 # mode, uid:gid, size (- for folders), and the SHA-256 of a file or the target
 # of a link. Runs in Docker (see .mise/firmware), as root, so owners and modes
 # are the image's.
-image=$(cd "${MISE_ORIGINAL_CWD:-.}" && realpath "$usage_image")
 tag="$APP_REPO/firmware"
 docker build -q -t "$tag" .mise/firmware >/dev/null
-docker run --rm -v "$(dirname "$image"):/in:ro" "$tag" list "/in/$(basename "$image")"
+docker run --rm -v "$PWD/$folder:/in:ro" "$tag" list "/in/$name.img"

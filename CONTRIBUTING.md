@@ -68,11 +68,11 @@ To change one's state, from another terminal, run `mise run virtual-mpcs:set <mo
 
 ### Inspecting firmware images
 
-With Docker running, these tasks read an MPC update image (`.img`, from MPC 3.4 on). Keep images in `.mise/firmware/data/`, which git ignores:
+With Docker running, these tasks read an MPC update image (`.img`, from MPC 3.4 on). Akai publishes one per generation of MPC for each version; keep them under their downloaded names in `.mise/firmware/data/<version>/` (e.g. `.mise/firmware/data/3.10.1/MPC-3.10.1-Gen1-update.img`), which git ignores. Each task takes the version and the generation, 1 or 2:
 
-- `mise run firmware:info <image>` shows its version, the models it installs on and its partitions.
-- `mise run firmware:list <image>` lists every file in its root filesystem, with modes, owners, sizes and checksums. To compare two images: `diff <(mise run -q firmware:list a.img) <(mise run -q firmware:list b.img)`.
-- `mise run firmware:extract <image> <folder>` puts its root filesystem in a folder. The files are yours, not root's, and on a disk that ignores case (macOS's default) a few names that differ only by case are lost; the task names them.
+- `mise run firmware:info 3.10.1 1` shows the image's version, the models it installs on and its partitions.
+- `mise run firmware:list 3.10.1 1` lists every file in its root filesystem, with modes, owners, sizes and checksums. To compare two images: `diff <(mise run -q firmware:list 3.10.1 1) <(mise run -q firmware:list 3.10.1 2)`.
+- `mise run firmware:extract 3.10.1 1` puts its root filesystem in `.mise/firmware/data/3.10.1/extracted/MPC-3.10.1-Gen1-update/`. The files are yours, not root's, and on a disk that ignores case (macOS's default) a few names that differ only by case are lost; the task names them.
 
 ## Releasing
 

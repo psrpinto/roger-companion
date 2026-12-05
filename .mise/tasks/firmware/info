@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 #MISE description="Show an MPC update image's header: version, compatible models and partition (needs Docker)"
-#USAGE arg "<image>" help="The update image (.img)"
+#USAGE arg "<version>" help="MPC version, e.g. 3.10.1"
+#USAGE arg "<generation>" help="1 or 2: Akai publishes an image per generation" { choices "1" "2"; }
 set -euo pipefail
 
+folder=.mise/firmware/data/$usage_version
+name=MPC-$usage_version-Gen$usage_generation-update
+if [[ ! -f "$folder/$name.img" ]]; then
+  echo "error: no $folder/$name.img; download it into that folder" >&2
+  exit 1
+fi
+
 # Runs in Docker (see .mise/firmware), with the image's folder mounted read-only.
-image=$(cd "${MISE_ORIGINAL_CWD:-.}" && realpath "$usage_image")
 tag="$APP_REPO/firmware"
 docker build -q -t "$tag" .mise/firmware >/dev/null
-docker run --rm -v "$(dirname "$image"):/in:ro" "$tag" info "/in/$(basename "$image")"
+docker run --rm -v "$PWD/$folder:/in:ro" "$tag" info "/in/$name.img"
