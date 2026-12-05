@@ -90,8 +90,8 @@ func (v *view) failed(client *mpc.Client) {
 // show shows local, this device's files, next to remote, the MPC's.
 func (v *view) show(local, remote files.FS) {
 	v.queue = newQueue()
-	v.local = newPane(local, lang.L("This device"), lang.L("this device"), lang.L("Copy to MPC"), true, nil)
-	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"), false,
+	v.local = newPane(local, lang.L("This device"), lang.L("this device"), lang.L("Copy to MPC"), nil)
+	v.remote = newPane(remote, lang.L("MPC"), lang.L("the MPC"), lang.L("Copy to this device"),
 		func() []place { return v.placesOf(remote, systemFiles()) })
 	v.remote.hidden = systemFiles()
 	v.local.access = folderAccess
@@ -103,7 +103,7 @@ func (v *view) show(local, remote files.FS) {
 		p.onDrag = func(items []files.Entry, at fyne.Position) { v.dragged(p, items, at) }
 		p.onDrop = func(items []files.Entry, at fyne.Position) { v.dropped(p, items, at) }
 	}
-	// The copies show over the MPC's files, above its buttons.
+	// The copies show over the MPC's files, above its status bar.
 	v.remote.listing.Add(v.queue.view)
 	split := container.NewHSplit(container.NewPadded(v.local), container.NewPadded(v.remote))
 	v.body.Objects = []fyne.CanvasObject{split, v.drag.layer}

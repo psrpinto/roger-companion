@@ -76,21 +76,24 @@ type pane struct {
 	rows   map[*row]bool
 	crumbs *breadcrumbs
 	status *widget.Label
+	// path shows the folder shown's path, and readOnly that it's in a
+	// read-only place, in the status bar under the list.
+	path, readOnly *widget.Label
 	// refused says the system didn't let the app list dir. refusal then
 	// shows why, and how to allow it, in place of the list.
 	refused bool
 	refusal *fyne.Container
 	// refusalText says why the system refused, on the refusal.
-	refusalText                                  *widget.Label
-	up, refresh, copy, newFolder, rename, remove *widget.Button
+	refusalText            *widget.Label
+	up, refresh, newFolder *widget.Button
+	copy, rename, remove   *action
 }
 
 // newPane returns a pane of f's files, titled title, that names them where in
-// messages. Its copy button is labelled copyLabel. left says the pane is on
-// the left, so the other pane is to its right. If places isn't nil, the pane
-// offers the places it returns in a menu on the first breadcrumb, and shows
-// nothing outside them.
-func newPane(f files.FS, title, where, copyLabel string, left bool, places func() []place) *pane {
+// messages. Its right-click menu's copy is labelled copyLabel. If places
+// isn't nil, the pane offers the places it returns in a menu on the first
+// breadcrumb, and shows nothing outside them.
+func newPane(f files.FS, title, where, copyLabel string, places func() []place) *pane {
 	p := &pane{fs: f, place: where, places: places, selected: map[widget.ListItemID]bool{}, anchor: -1, cursor: -1, rows: map[*row]bool{}}
 	p.ExtendBaseWidget(p)
 
@@ -108,7 +111,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 			p.rows[r] = true
 			r.set(id, p.entries[id], p.selected[id])
 		},
-		p.openSelected, p.selectAll, p.step, p.showFolderMenu)
+		p.openSelected, p.selectAll, p.step, p.showFolderMenu, p.shortcut)
 	// Rows selected together make one block, which separators would cross.
 	// Finder's and Explorer's lists have none either.
 	p.list.HideSeparators = true
@@ -124,28 +127,26 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		b.Importance = widget.LowImportance
 	}
 
-	// The copy button's arrow points at the other pane, where copies go.
-	copyIcon := theme.NavigateBackIcon()
-	if left {
-		copyIcon = theme.NavigateNextIcon()
-	}
-	p.copy = widget.NewButtonWithIcon(copyLabel, copyIcon, func() {
+	p.copy = &action{label: copyLabel, run: func() {
 		if paths := p.selectedPaths(); len(paths) > 0 {
 			p.onCopy(paths)
 		}
-	})
-	p.copy.Importance = widget.HighImportance
+	}}
 	// Fyne has no tooltips, so the only button without a label is New
 	// folder, whose icon is common.
 	p.newFolder = widget.NewButtonWithIcon("", theme.FolderNewIcon(), p.askNewFolder)
 	p.newFolder.Importance = widget.LowImportance
-	p.rename = widget.NewButton(lang.L("Rename"), p.askRename)
-	p.remove = widget.NewButton(lang.L("Delete"), p.askDelete)
+	p.rename = &action{label: lang.L("Rename"), run: p.askRename, keys: renameKeys}
+	p.remove = &action{label: lang.L("Delete"), run: p.askDelete, keys: deleteKeys()}
 
 	p.status = widget.NewLabel("")
 	p.status.Wrapping = fyne.TextWrapWord
 	p.status.Importance = widget.DangerImportance
 	p.status.Hide()
+	p.path = widget.NewLabel("")
+	p.path.Truncation = fyne.TextTruncateEllipsis
+	p.readOnly = widget.NewLabel(lang.L("Read-only"))
+	p.readOnly.Hide()
 	p.refusalText = widget.NewLabel("")
 	p.refusalText.Wrapping = fyne.TextWrapWord
 	p.refusalText.Alignment = fyne.TextAlignCenter
@@ -160,18 +161,10 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 	heading := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	location := container.NewBorder(nil, nil, p.up, container.NewHBox(p.refresh, p.newFolder), p.crumbs)
 	top := container.NewVBox(heading, location, header(), widget.NewSeparator())
-	// The panes mirror each other: the copy buttons are next to each
-	// other, between the panes, and the rest at the outer edges, so each
-	// pane's buttons stay apart from the other's.
-	edits := container.NewHBox(p.rename, p.remove)
-	actions := container.NewHBox(p.copy, layout.NewSpacer(), edits)
-	if left {
-		p.copy.IconPlacement = widget.ButtonIconTrailingText
-		actions = container.NewHBox(edits, layout.NewSpacer(), p.copy)
-	}
+	bar := container.NewBorder(nil, nil, nil, p.readOnly, p.path)
 	p.target, p.overlay = newDropTarget()
 	p.listing = container.NewStack(container.NewThemeOverride(p.list, rowsTheme{fyne.CurrentApp().Settings().Theme()}), p.refusal)
-	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, p.listing)
+	p.content = container.NewBorder(top, container.NewVBox(p.status, widget.NewSeparator(), bar), nil, nil, p.listing)
 	p.updateActions()
 	return p
 }
@@ -311,10 +304,18 @@ func (p *pane) showRefusal(dir, text string) {
 	p.updateActions()
 }
 
-// setCrumbs shows the path to the folder shown in the breadcrumbs, and the
-// places in a menu on the first, if there's more than one.
+// setCrumbs shows the path to the folder shown in the breadcrumbs, with the
+// places in a menu on the first if there's more than one, and in the status
+// bar, which also says whether the folder is read-only.
 func (p *pane) setCrumbs() {
-	p.crumbs.set(p.crumbsOf(p.dir), p.placesMenu())
+	if p.dir == "" {
+		p.crumbs.set(nil, nil)
+	} else {
+		p.crumbs.set(p.crumbsOf(p.dir), p.placesMenu())
+	}
+	p.path.SetText(p.dir)
+	p.readOnly.Hidden = p.readOnlyAt(p.dir) == nil
+	p.readOnly.Refresh()
 }
 
 // crumbsOf returns the folders on the path to dir, from the top of its place,
@@ -499,8 +500,8 @@ func (p *pane) selectedPaths() []string {
 func (p *pane) updateActions() {
 	selected := len(p.selected)
 	writable := p.writable()
-	enable(p.rename, selected == 1 && writable)
-	enable(p.remove, selected > 0 && writable)
+	p.rename.disabled = selected != 1 || !writable
+	p.remove.disabled = selected == 0 || !writable
 	enable(p.newFolder, writable)
 	parent := p.fs.Parent(p.dir)
 	enable(p.up, p.dir != "" && parent != p.dir && p.within(parent))
@@ -513,7 +514,7 @@ func (p *pane) updateActions() {
 // updateCopy enables copying the items selected if the other pane can take
 // them.
 func (p *pane) updateCopy() {
-	enable(p.copy, len(p.selected) > 0 && p.other != nil && p.other.writable())
+	p.copy.disabled = len(p.selected) == 0 || p.other == nil || !p.other.writable()
 }
 
 // enable enables b if enabled is true, and disables it otherwise.
@@ -711,8 +712,10 @@ func (p *pane) change(act func() (failed string, err error), selectNames ...stri
 
 // fileList is a list that opens the item selected on Return or Enter, selects
 // every item on Select All (⌘A on macOS, Ctrl+A elsewhere), calls onMove with
-// 1 or -1 on the Down and Up arrows, and calls onMenu with where it was
-// right-clicked where there's no item. The List's own keyboard handling
+// 1 or -1 on the Down and Up arrows, calls onMenu with where it was
+// right-clicked where there's no item, and calls onShortcut with the other
+// keys pressed, as shortcuts, those without a modifier included. The List's
+// own keyboard handling
 // (a highlight the arrows move, Space to select it) is left out: the arrows
 // move the selection, as in Finder.
 type fileList struct {
@@ -720,10 +723,11 @@ type fileList struct {
 	onEnter, onSelectAll func()
 	onMove               func(delta int)
 	onMenu               func(at fyne.Position)
+	onShortcut           func(fyne.KeyboardShortcut)
 }
 
-func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func(), onMove func(int), onMenu func(fyne.Position)) *fileList {
-	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll, onMove: onMove, onMenu: onMenu}
+func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func(), onMove func(int), onMenu func(fyne.Position), onShortcut func(fyne.KeyboardShortcut)) *fileList {
+	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll, onMove: onMove, onMenu: onMenu, onShortcut: onShortcut}
 	l.Length, l.CreateItem, l.UpdateItem = length, create, update
 	l.ExtendBaseWidget(l)
 	return l
@@ -746,6 +750,8 @@ func (l *fileList) TypedKey(e *fyne.KeyEvent) {
 				f(e)
 			}
 		}
+	default:
+		l.onShortcut(&desktop.CustomShortcut{KeyName: e.Name})
 	}
 }
 
@@ -762,8 +768,11 @@ func (l *fileList) TappedSecondary(e *fyne.PointEvent) {
 }
 
 func (l *fileList) TypedShortcut(s fyne.Shortcut) {
-	if _, ok := s.(*fyne.ShortcutSelectAll); ok {
+	switch s := s.(type) {
+	case *fyne.ShortcutSelectAll:
 		l.onSelectAll()
+	case fyne.KeyboardShortcut:
+		l.onShortcut(s)
 	}
 }
 

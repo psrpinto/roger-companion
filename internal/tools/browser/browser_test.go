@@ -12,6 +12,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
@@ -200,7 +201,7 @@ func TestListing(t *testing.T) {
 	if got, want := names(h.v.local), []string{"Project", "A.wav", "b.wav"}; !slices.Equal(got, want) {
 		t.Errorf("listed %v, want %v", got, want)
 	}
-	if h.v.local.copy.Disabled() == false {
+	if h.v.local.copy.disabled == false {
 		t.Error("Copy enabled with nothing selected")
 	}
 
@@ -282,7 +283,7 @@ func TestCopy(t *testing.T) {
 
 	// Upload a folder: the MPC's pane lists it, selected.
 	selectName(t, h.v.local, "Project")
-	test.Tap(h.v.local.copy)
+	h.v.local.copy.run()
 	h.idle()
 	h.until(func() bool { e, ok := h.v.remote.selectedItem(); return ok && e.Name == "Project" })
 	if got := read(t, h.remote, "Project/Kit.xpj"); got != "kit" {
@@ -291,7 +292,7 @@ func TestCopy(t *testing.T) {
 
 	// Download a file.
 	selectName(t, h.v.remote, "Song.wav")
-	test.Tap(h.v.remote.copy)
+	h.v.remote.copy.run()
 	h.idle()
 	h.until(func() bool { return slices.Contains(names(h.v.local), "Song.wav") })
 	if h.v.queue.card.Visible() {
@@ -323,7 +324,7 @@ func TestQueueShows(t *testing.T) {
 	q := h.v.queue
 
 	selectName(t, h.v.local, "Song.wav")
-	test.Tap(h.v.local.copy)
+	h.v.local.copy.run()
 	h.until(q.card.Visible)
 	if !q.running.Visible() || q.failed.Visible() {
 		t.Error("the copy under way doesn't show alone")
@@ -351,7 +352,7 @@ func TestCopyReplaces(t *testing.T) {
 	h.show()
 
 	selectName(t, h.v.local, "Kit.xpj")
-	test.Tap(h.v.local.copy)
+	h.v.local.copy.run()
 	h.until(func() bool { return h.w.Canvas().Overlays().Top() != nil })
 	test.Tap(h.overlayButton(lang.L("Replace")))
 	h.idle()
@@ -369,7 +370,7 @@ func TestCopyFails(t *testing.T) {
 	if err := os.RemoveAll(h.remote); err != nil {
 		t.Fatal(err)
 	}
-	test.Tap(h.v.local.copy)
+	h.v.local.copy.run()
 	h.idle()
 	h.until(func() bool { return h.v.queue.failed.Visible() && h.v.queue.card.Visible() })
 	want := lang.L("Couldn't copy {{.Name}} to {{.Place}}.", map[string]any{"Name": "Kit.xpj", "Place": lang.L("the MPC")}) + " " + lang.L("It isn't there any more.")
@@ -447,7 +448,7 @@ func TestMultipleSelection(t *testing.T) {
 	p.choose(1, 0)
 	p.choose(3, fyne.KeyModifierShift)
 	check("Shift", "b.wav", "c.wav", "d.wav")
-	if !p.rename.Disabled() || p.remove.Disabled() || p.copy.Disabled() {
+	if !p.rename.disabled || p.remove.disabled || p.copy.disabled {
 		t.Error("with several selected, Rename isn't the only action disabled")
 	}
 	p.choose(2, fyne.KeyModifierShortcutDefault)
@@ -456,7 +457,7 @@ func TestMultipleSelection(t *testing.T) {
 	check("adding one", "a.wav", "b.wav", "d.wav")
 	p.choose(2, 0)
 	check("a tap", "c.wav")
-	if p.rename.Disabled() {
+	if p.rename.disabled {
 		t.Error("Rename disabled with one selected")
 	}
 	p.list.TypedShortcut(&fyne.ShortcutSelectAll{})
@@ -546,7 +547,7 @@ func TestCopyMultiple(t *testing.T) {
 	p := h.v.local
 	selectName(t, p, "Project")
 	p.choose(slices.Index(names(p), "Snare.wav"), fyne.KeyModifierShortcutDefault)
-	test.Tap(p.copy)
+	p.copy.run()
 	h.until(func() bool { return h.v.queue.title.Text != "" })
 	if want := lang.L("Copying {{.Name}} to {{.Place}}", map[string]any{"Name": lang.L("{{.Count}} items", map[string]any{"Count": 2}), "Place": lang.L("the MPC")}); h.v.queue.title.Text != want {
 		t.Errorf("title %q, want %q", h.v.queue.title.Text, want)
@@ -575,7 +576,7 @@ func TestDeleteMultiple(t *testing.T) {
 	p := h.v.remote
 	selectName(t, p, "Kick.wav")
 	p.choose(slices.Index(names(p), "Project"), fyne.KeyModifierShift)
-	test.Tap(p.remove)
+	p.remove.run()
 	if n := len(h.w.Canvas().Overlays().List()); n != 1 {
 		t.Fatalf("%d questions, want 1", n)
 	}
@@ -631,7 +632,7 @@ func TestChanges(t *testing.T) {
 
 	// Rename.
 	selectName(t, p, "Kit.xpj")
-	test.Tap(p.rename)
+	p.rename.run()
 	entry = find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true })
 	if entry.Text != "Kit.xpj" {
 		t.Errorf("rename starts with %q", entry.Text)
@@ -641,7 +642,7 @@ func TestChanges(t *testing.T) {
 	h.until(func() bool { e, ok := p.selectedItem(); return ok && e.Name == "Drums.xpj" })
 
 	// Renaming onto something that exists says so.
-	test.Tap(p.rename)
+	p.rename.run()
 	find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true }).SetText("Samples")
 	test.Tap(h.overlayButton(lang.L("Rename")))
 	h.until(func() bool { return p.status.Visible() })
@@ -652,11 +653,70 @@ func TestChanges(t *testing.T) {
 
 	// Delete, once confirmed.
 	selectName(t, p, "Samples")
-	test.Tap(p.remove)
+	p.remove.run()
 	test.Tap(h.overlayButton(lang.L("Delete")))
 	h.until(func() bool { return !slices.Contains(names(p), "Samples") })
 	if _, err := os.Stat(filepath.Join(h.remote, "Samples")); !os.IsNotExist(err) {
 		t.Errorf("Samples is still there: %v", err)
+	}
+}
+
+// TestShortcuts checks that F2 renames the item selected and the delete keys
+// delete those selected, only when they can, and that the right-click menu
+// shows these keys.
+func TestShortcuts(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kick.wav", "kick")
+	write(t, h.remote, "Snare.wav", "snare")
+	h.show()
+	p := h.v.remote
+	// press sends s to the list as the window does: a key without a
+	// modifier as a key, others as a shortcut.
+	press := func(s fyne.KeyboardShortcut) {
+		if s.Mod() == 0 {
+			p.list.TypedKey(&fyne.KeyEvent{Name: s.Key()})
+		} else {
+			p.list.TypedShortcut(s)
+		}
+	}
+	asked := func() string {
+		top := h.w.Canvas().Overlays().Top()
+		if top == nil {
+			return ""
+		}
+		h.w.Canvas().Overlays().Remove(top)
+		if find(top, func(*nameEntry) bool { return true }) != nil {
+			return "rename"
+		}
+		return "delete"
+	}
+
+	selectName(t, p, "Kick.wav")
+	press(renameKeys[0])
+	if got := asked(); got != "rename" {
+		t.Errorf("F2 with one item selected asked %q", got)
+	}
+	for _, k := range deleteKeys() {
+		press(k)
+		if got := asked(); got != "delete" {
+			t.Errorf("%s asked %q", k.ShortcutName(), got)
+		}
+	}
+	m := p.itemMenu()
+	if m.Items[1].Shortcut != renameKeys[0] || m.Items[2].Shortcut == nil || m.Items[2].Shortcut.ShortcutName() != deleteKeys()[0].ShortcutName() {
+		t.Error("the menu doesn't show the shortcuts")
+	}
+
+	// Rename needs exactly one item; other keys do nothing.
+	p.selectAll()
+	press(renameKeys[0])
+	press(&desktop.CustomShortcut{KeyName: fyne.KeyF3})
+	if got := asked(); got != "" {
+		t.Errorf("F2 with two items selected, or F3, asked %q", got)
+	}
+	press(deleteKeys()[0])
+	if got := asked(); got != "delete" {
+		t.Errorf("the delete key with two items selected asked %q", got)
 	}
 }
 
@@ -668,7 +728,7 @@ func TestEscCancels(t *testing.T) {
 	selectName(t, p, "Kit.xpj")
 
 	// The name's entry has the focus, so it takes Esc itself.
-	test.Tap(p.rename)
+	p.rename.run()
 	entry := find(h.w.Canvas().Overlays().Top(), func(*nameEntry) bool { return true })
 	entry.SetText("Drums.xpj")
 	entry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
@@ -677,7 +737,7 @@ func TestEscCancels(t *testing.T) {
 	}
 
 	// Confirmations have no focus: the window passes Esc on.
-	test.Tap(p.remove)
+	p.remove.run()
 	if !dialogs.DismissTop() || h.w.Canvas().Overlays().Top() != nil {
 		t.Fatal("Esc didn't close the delete dialog")
 	}
@@ -918,8 +978,11 @@ func TestReadOnlyPlace(t *testing.T) {
 	h.show()
 	p := h.v.remote
 	selectName(t, h.v.local, "Song.wav")
-	if h.v.local.copy.Disabled() {
+	if h.v.local.copy.disabled {
 		t.Fatal("Copy to MPC disabled with the internal storage shown")
+	}
+	if p.path.Text != h.remote || p.readOnly.Visible() {
+		t.Errorf("status bar says %q, read-only %v, in the internal storage", p.path.Text, p.readOnly.Visible())
 	}
 
 	// In a read-only place, and in its folders, nothing changes it, and
@@ -932,12 +995,19 @@ func TestReadOnlyPlace(t *testing.T) {
 			h.until(func() bool { return p.dir == dir })
 		}
 		selectName(t, p, names(p)[0])
-		if !p.newFolder.Disabled() || !p.rename.Disabled() || !p.remove.Disabled() || !h.v.local.copy.Disabled() {
+		if !p.newFolder.Disabled() || !p.rename.disabled || !p.remove.disabled || !h.v.local.copy.disabled {
 			t.Errorf("in %s: New folder %v, Rename %v, Delete %v, Copy to MPC %v enabled", dir,
-				!p.newFolder.Disabled(), !p.rename.Disabled(), !p.remove.Disabled(), !h.v.local.copy.Disabled())
+				!p.newFolder.Disabled(), !p.rename.disabled, !p.remove.disabled, !h.v.local.copy.disabled)
 		}
-		if p.copy.Disabled() {
+		if p.copy.disabled {
 			t.Errorf("in %s: Copy to this device disabled", dir)
+		}
+		p.shortcut(deleteKeys()[0])
+		if h.w.Canvas().Overlays().Top() != nil {
+			t.Errorf("in %s: the delete key asked to delete", dir)
+		}
+		if p.path.Text != dir || !p.readOnly.Visible() {
+			t.Errorf("in %s: status bar says %q, read-only %v", dir, p.path.Text, p.readOnly.Visible())
 		}
 	}
 	h.v.Dropped([]fyne.URI{storage.NewFileURI(filepath.Join(h.local, "Song.wav"))})
@@ -964,7 +1034,7 @@ func TestReadOnlyPlace(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(factory, "Kick.wav")); err == nil {
 		t.Error("a move in the read-only place moved")
 	}
-	test.Tap(p.copy)
+	p.copy.run()
 	h.idle()
 	h.until(func() bool { return slices.Contains(names(h.v.local), "Kick.wav") })
 	if got := read(t, h.local, "Kick.wav"); got != "kick" {
@@ -1233,7 +1303,7 @@ func TestMenu(t *testing.T) {
 	if got := h.menuLabels(m); !slices.Equal(got, want) {
 		t.Errorf("menu of two items %v, want %v", got, want)
 	}
-	// Its items do what the buttons do.
+	// Its items do the actions.
 	dismiss()
 	m.Items[len(m.Items)-1].Action()
 	question := lang.L("Delete {{.Count}} items?", map[string]any{"Count": 2})
