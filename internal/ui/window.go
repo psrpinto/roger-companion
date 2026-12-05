@@ -18,13 +18,13 @@ import (
 	"github.com/psrpinto/roger-companion/internal/changelog"
 	"github.com/psrpinto/roger-companion/internal/mpc"
 	"github.com/psrpinto/roger-companion/internal/permission"
-	"github.com/psrpinto/roger-companion/internal/ui/browser"
+	"github.com/psrpinto/roger-companion/internal/tools/browser"
+	"github.com/psrpinto/roger-companion/internal/tools/shell"
 	"github.com/psrpinto/roger-companion/internal/ui/devices"
 	"github.com/psrpinto/roger-companion/internal/ui/dialogs"
 	"github.com/psrpinto/roger-companion/internal/ui/home"
 	"github.com/psrpinto/roger-companion/internal/ui/permissions"
 	"github.com/psrpinto/roger-companion/internal/ui/settings"
-	"github.com/psrpinto/roger-companion/internal/ui/shell"
 	apptheme "github.com/psrpinto/roger-companion/internal/ui/theme"
 )
 
