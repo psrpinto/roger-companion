@@ -30,7 +30,7 @@ func (p *pane) showFolderMenu(at fyne.Position) {
 	}
 	p.focusList()
 	clear(p.selected)
-	p.anchor = -1
+	p.anchor, p.cursor = -1, -1
 	p.list.Refresh()
 	p.updateActions()
 	p.showMenu(p.folderMenu(), at)

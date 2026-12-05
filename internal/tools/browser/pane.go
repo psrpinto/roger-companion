@@ -3,6 +3,7 @@ package browser
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -47,10 +48,11 @@ type pane struct {
 	dir string
 	// entries are dir's files and folders, as listed.
 	entries []files.Entry
-	// selected holds the items selected, by their index in entries, and
-	// anchor is the item a Shift-click selects from, or -1.
-	selected map[widget.ListItemID]bool
-	anchor   widget.ListItemID
+	// selected holds the items selected, by their index in entries. anchor
+	// is the item a Shift-click selects from, or -1, and cursor the other
+	// end, which Shift with an arrow key moves.
+	selected       map[widget.ListItemID]bool
+	anchor, cursor widget.ListItemID
 	// loads counts the listings started, so only the last one shows.
 	loads int
 	// dragging holds the items dragged, or nil, and dragAt is where the
@@ -89,7 +91,7 @@ type pane struct {
 // offers the places it returns in a menu on the first breadcrumb, and shows
 // nothing outside them.
 func newPane(f files.FS, title, where, copyLabel string, left bool, places func() []place) *pane {
-	p := &pane{fs: f, place: where, places: places, selected: map[widget.ListItemID]bool{}, anchor: -1, rows: map[*row]bool{}}
+	p := &pane{fs: f, place: where, places: places, selected: map[widget.ListItemID]bool{}, anchor: -1, cursor: -1, rows: map[*row]bool{}}
 	p.ExtendBaseWidget(p)
 
 	p.list = newFileList(func() int { return len(p.entries) },
@@ -106,16 +108,10 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 			p.rows[r] = true
 			r.set(id, p.entries[id], p.selected[id])
 		},
-		p.openSelected, p.selectAll, p.showFolderMenu)
+		p.openSelected, p.selectAll, p.step, p.showFolderMenu)
 	// Rows selected together make one block, which separators would cross.
 	// Finder's and Explorer's lists have none either.
 	p.list.HideSeparators = true
-	// The pane keeps the selection itself, since a List selects one item
-	// only. Space selects the item the keyboard is on, through the List.
-	p.list.OnSelected = func(id widget.ListItemID) {
-		p.list.UnselectAll()
-		p.choose(id, keyModifiers())
-	}
 
 	p.crumbs = newBreadcrumbs(func(dir string) { p.load(dir) })
 	p.up = widget.NewButtonWithIcon("", theme.MoveUpIcon(), func() {
@@ -286,6 +282,7 @@ func (p *pane) show(dir string, entries []files.Entry, selectNames []string) {
 			}
 		}
 	}
+	p.cursor = p.anchor
 	p.list.Refresh()
 	if moved {
 		p.list.ScrollToTop()
@@ -306,7 +303,7 @@ func (p *pane) showRefusal(dir, text string) {
 	p.setCrumbs()
 	p.hideStatus()
 	clear(p.selected)
-	p.anchor = -1
+	p.anchor, p.cursor = -1, -1
 	p.list.Refresh()
 	p.list.Hide()
 	p.refusalText.SetText(text)
@@ -361,7 +358,9 @@ func (p *pane) open(id widget.ListItemID) {
 // openSelected opens the item selected if it's the only one.
 func (p *pane) openSelected() {
 	if len(p.selected) == 1 {
-		p.open(p.anchor)
+		for id := range p.selected {
+			p.open(id)
+		}
 	}
 }
 
@@ -378,7 +377,6 @@ var keyModifiers = func() fyne.KeyModifier {
 // the keyboard reaches it.
 func (p *pane) tapped(id widget.ListItemID, mods fyne.KeyModifier) {
 	p.focusList()
-	p.list.Highlight(id)
 	p.choose(id, mods)
 }
 
@@ -411,8 +409,39 @@ func (p *pane) choose(id widget.ListItemID, mods fyne.KeyModifier) {
 		p.selected[id] = true
 		p.anchor = id
 	}
+	p.cursor = id
 	p.list.Refresh()
 	p.updateActions()
+}
+
+// step selects the item after the selection (delta 1, the Down arrow) or
+// before it (-1, Up), as Finder does: with nothing selected, the first or the
+// last item. With Shift held, it moves the end of the selection away from the
+// anchor instead, so the selection grows or shrinks.
+func (p *pane) step(delta int) {
+	n := len(p.entries)
+	if n == 0 {
+		return
+	}
+	mods := keyModifiers() & fyne.KeyModifierShift
+	var id widget.ListItemID
+	switch {
+	case len(p.selected) == 0:
+		id = 0
+		if delta < 0 {
+			id = n - 1
+		}
+		mods = 0
+	case mods != 0 && p.cursor >= 0:
+		id = p.cursor + delta
+	case delta > 0:
+		id = slices.Max(slices.Collect(maps.Keys(p.selected))) + 1
+	default:
+		id = slices.Min(slices.Collect(maps.Keys(p.selected))) - 1
+	}
+	id = min(max(id, 0), n-1)
+	p.choose(id, mods)
+	p.list.ScrollTo(id)
 }
 
 // selectAll selects every item.
@@ -421,7 +450,7 @@ func (p *pane) selectAll() {
 		p.selected[i] = true
 	}
 	if p.anchor < 0 && len(p.entries) > 0 {
-		p.anchor = 0
+		p.anchor, p.cursor = 0, len(p.entries)-1
 	}
 	p.list.Refresh()
 	p.updateActions()
@@ -681,16 +710,20 @@ func (p *pane) change(act func() (failed string, err error), selectNames ...stri
 }
 
 // fileList is a list that opens the item selected on Return or Enter, selects
-// every item on Select All (⌘A on macOS, Ctrl+A elsewhere), and calls onMenu
-// with where it was right-clicked where there's no item.
+// every item on Select All (⌘A on macOS, Ctrl+A elsewhere), calls onMove with
+// 1 or -1 on the Down and Up arrows, and calls onMenu with where it was
+// right-clicked where there's no item. The List's own keyboard handling
+// (a highlight the arrows move, Space to select it) is left out: the arrows
+// move the selection, as in Finder.
 type fileList struct {
 	widget.List
 	onEnter, onSelectAll func()
+	onMove               func(delta int)
 	onMenu               func(at fyne.Position)
 }
 
-func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func(), onMenu func(fyne.Position)) *fileList {
-	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll, onMenu: onMenu}
+func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func(), onMove func(int), onMenu func(fyne.Position)) *fileList {
+	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll, onMove: onMove, onMenu: onMenu}
 	l.Length, l.CreateItem, l.UpdateItem = length, create, update
 	l.ExtendBaseWidget(l)
 	return l
@@ -700,6 +733,10 @@ func (l *fileList) TypedKey(e *fyne.KeyEvent) {
 	switch e.Name {
 	case fyne.KeyReturn, fyne.KeyEnter:
 		l.onEnter()
+	case fyne.KeyDown:
+		l.onMove(1)
+	case fyne.KeyUp:
+		l.onMove(-1)
 	case fyne.KeyEscape:
 		// The window takes Esc only while nothing has the focus, so the
 		// list passes it on: it still goes Back.
@@ -709,10 +746,14 @@ func (l *fileList) TypedKey(e *fyne.KeyEvent) {
 				f(e)
 			}
 		}
-	default:
-		l.List.TypedKey(e)
 	}
 }
+
+// FocusGained and FocusLost leave out the List's own, which show the
+// highlight its arrow keys move.
+func (l *fileList) FocusGained() {}
+
+func (l *fileList) FocusLost() {}
 
 // TappedSecondary is a right-click (or Control-click on macOS) on the list
 // where there's no item: the items take their own.

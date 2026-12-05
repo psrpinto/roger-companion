@@ -480,6 +480,61 @@ func TestMultipleSelection(t *testing.T) {
 	check("Refresh", "a.wav", "d.wav")
 }
 
+// TestArrowKeys checks that the arrow keys move the selection as in Finder:
+// past the selection's ends, and with Shift, moving the end away from the
+// anchor.
+func TestArrowKeys(t *testing.T) {
+	h := newHarness(t)
+	for _, name := range []string{"a.wav", "b.wav", "c.wav", "d.wav"} {
+		write(t, h.remote, name, name)
+	}
+	h.show()
+	p := h.v.remote
+	defer func(f func() fyne.KeyModifier) { keyModifiers = f }(keyModifiers)
+	var mods fyne.KeyModifier
+	keyModifiers = func() fyne.KeyModifier { return mods }
+	key := func(name fyne.KeyName, m fyne.KeyModifier, want ...string) {
+		t.Helper()
+		mods = m
+		p.list.TypedKey(&fyne.KeyEvent{Name: name})
+		if got := p.selectedNames(); !slices.Equal(got, want) {
+			t.Errorf("after %s with %v: selected %v, want %v", name, m, got, want)
+		}
+	}
+
+	key(fyne.KeyUp, 0, "d.wav")
+	clear(p.selected)
+	key(fyne.KeyDown, 0, "a.wav")
+	key(fyne.KeyDown, 0, "b.wav")
+	key(fyne.KeyDown, fyne.KeyModifierShift, "b.wav", "c.wav")
+	key(fyne.KeyDown, fyne.KeyModifierShift, "b.wav", "c.wav", "d.wav")
+	key(fyne.KeyDown, fyne.KeyModifierShift, "b.wav", "c.wav", "d.wav")
+	key(fyne.KeyUp, fyne.KeyModifierShift, "b.wav", "c.wav")
+	key(fyne.KeyUp, fyne.KeyModifierShift, "b.wav")
+	key(fyne.KeyUp, fyne.KeyModifierShift, "a.wav", "b.wav")
+	key(fyne.KeyDown, 0, "c.wav")
+	key(fyne.KeyDown, 0, "d.wav")
+	key(fyne.KeyDown, 0, "d.wav")
+
+	// Past the ends of a selection with a gap in it.
+	p.choose(1, 0)
+	p.choose(3, fyne.KeyModifierShortcutDefault)
+	key(fyne.KeyUp, 0, "a.wav")
+
+	// Return opens the one item left after taking others out.
+	if err := os.Mkdir(filepath.Join(h.remote, "e"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.reload()
+	h.until(func() bool { return len(p.entries) == 5 })
+	e := slices.IndexFunc(p.entries, func(e files.Entry) bool { return e.Name == "e" })
+	p.choose(e, 0)
+	p.choose((e+1)%5, fyne.KeyModifierShortcutDefault)
+	p.choose((e+1)%5, fyne.KeyModifierShortcutDefault)
+	p.list.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	h.until(func() bool { return p.fs.Base(p.dir) == "e" })
+}
+
 // TestCopyMultiple checks that the items selected are copied as one, and
 // selected where they were copied to.
 func TestCopyMultiple(t *testing.T) {
