@@ -467,7 +467,7 @@ func TestMultipleSelection(t *testing.T) {
 	defer func(f func() fyne.KeyModifier) { keyModifiers = f }(keyModifiers)
 	keyModifiers = func() fyne.KeyModifier { return fyne.KeyModifierShortcutDefault }
 	r := newRow(p.tapped, func(widget.ListItemID) { t.Error("a modified tap opened the item") })
-	r.set(0, p.entries[0], true, false, false)
+	r.set(0, p.entries[0], true)
 	test.Tap(r)
 	test.Tap(r)
 	check("two modified taps", "a.wav", "b.wav", "c.wav", "d.wav")
@@ -635,7 +635,7 @@ func TestRowOpensOnSecondTap(t *testing.T) {
 	test.NewTempApp(t)
 	var chosen, opened int
 	r := newRow(func(widget.ListItemID, fyne.KeyModifier) { chosen++ }, func(widget.ListItemID) { opened++ })
-	r.set(0, files.Entry{Name: "Project", Mode: os.ModeDir}, false, false, false)
+	r.set(0, files.Entry{Name: "Project", Mode: os.ModeDir}, false)
 	test.Tap(r)
 	if chosen != 1 || opened != 0 {
 		t.Fatalf("one tap chose %d times and opened %d times", chosen, opened)
@@ -645,7 +645,7 @@ func TestRowOpensOnSecondTap(t *testing.T) {
 		t.Fatalf("a second tap chose %d times and opened %d times", chosen, opened)
 	}
 	// Showing another item starts over.
-	r.set(1, files.Entry{Name: "Kit.xpj"}, false, false, false)
+	r.set(1, files.Entry{Name: "Kit.xpj"}, false)
 	test.Tap(r)
 	if opened != 1 {
 		t.Fatal("a tap on another item opened it")

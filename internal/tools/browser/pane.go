@@ -104,12 +104,11 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 			// Only rows shown are updated: the List also makes rows
 			// just to measure them.
 			p.rows[r] = true
-			r.set(id, p.entries[id], p.selected[id], p.selected[id-1], p.selected[id+1])
+			r.set(id, p.entries[id], p.selected[id])
 		},
 		p.openSelected, p.selectAll, p.showFolderMenu)
-	// The List draws its separators over its rows, so they would cross the
-	// block that rows selected together make. Finder's and Explorer's lists
-	// have none either.
+	// Rows selected together make one block, which separators would cross.
+	// Finder's and Explorer's lists have none either.
 	p.list.HideSeparators = true
 	// The pane keeps the selection itself, since a List selects one item
 	// only. Space selects the item the keyboard is on, through the List.
@@ -175,7 +174,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		actions = container.NewHBox(edits, layout.NewSpacer(), p.copy)
 	}
 	p.target, p.overlay = newDropTarget()
-	p.listing = container.NewStack(p.list, p.refusal)
+	p.listing = container.NewStack(container.NewThemeOverride(p.list, rowsTheme{fyne.CurrentApp().Settings().Theme()}), p.refusal)
 	p.content = container.NewBorder(top, container.NewVBox(p.status, actions), nil, nil, p.listing)
 	p.updateActions()
 	return p

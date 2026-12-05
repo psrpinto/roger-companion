@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/lang"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -28,7 +29,7 @@ const (
 type columns struct{}
 
 func (columns) Layout(objects []fyne.CanvasObject, size fyne.Size) {
-	pad := theme.Padding()
+	pad := padding()
 	icon := theme.IconInlineSize()
 	widths := []float32{icon, 0, sizeWidth, modifiedWidth}
 	widths[1] = max(0, size.Width-icon-sizeWidth-modifiedWidth-3*pad)
@@ -49,8 +50,14 @@ func (columns) MinSize(objects []fyne.CanvasObject) fyne.Size {
 	for _, o := range objects {
 		h = max(h, o.MinSize().Height)
 	}
-	pad := theme.Padding()
+	pad := padding()
 	return fyne.NewSize(theme.IconInlineSize()+sizeWidth+modifiedWidth+3*pad, h)
+}
+
+// padding is the app theme's padding, which rowsTheme takes away from the
+// rows.
+func padding() float32 {
+	return fyne.CurrentApp().Settings().Theme().Size(theme.SizeNamePadding)
 }
 
 // header names the columns of a listing.
@@ -70,12 +77,9 @@ func header() fyne.CanvasObject {
 // than the list.
 type row struct {
 	widget.BaseWidget
-	// background shows the row is selected. When the row below is selected
-	// too, it reaches down over the gap between them, so rows selected
-	// together show as one block, as in Finder and Explorer.
-	background *canvas.Rectangle
-	// joinBelow says the background reaches the row below.
-	joinBelow            bool
+	// background shows the row is selected. Rows touch (see rowsTheme), and
+	// it has square corners, so rows selected together show as one block.
+	background           *canvas.Rectangle
 	content              *fyne.Container
 	icon                 *widget.Icon
 	name, size, modified *widget.Label
@@ -112,31 +116,16 @@ func (r *row) CreateRenderer() fyne.WidgetRenderer {
 	return &rowRenderer{r: r}
 }
 
-// set shows e, the item id, selected if selected is true. above and below
-// say whether the rows above and below are selected, which the selection
-// joins.
-func (r *row) set(id widget.ListItemID, e files.Entry, selected, above, below bool) {
+// set shows e, the item id, selected if selected is true.
+func (r *row) set(id widget.ListItemID, e files.Entry, selected bool) {
 	if r.id != id {
 		r.lastTapped = time.Time{}
 	}
 	r.id = id
-	th := r.Theme()
-	radius := th.Size(theme.SizeNameSelectionRadius)
-	top, bottom := radius, radius
-	if above {
-		top = 0
-	}
-	if below {
-		bottom = 0
-	}
-	r.background.TopLeftCornerRadius, r.background.TopRightCornerRadius = top, top
-	r.background.BottomLeftCornerRadius, r.background.BottomRightCornerRadius = bottom, bottom
 	r.background.FillColor = color.Transparent
 	if selected {
-		r.background.FillColor = th.Color(theme.ColorNameSelection, fyne.CurrentApp().Settings().ThemeVariant())
+		r.background.FillColor = r.Theme().Color(theme.ColorNameSelection, fyne.CurrentApp().Settings().ThemeVariant())
 	}
-	r.joinBelow = selected && below
-	r.layoutBackground(r.Size())
 	r.background.Refresh()
 	if e.Dir() {
 		r.icon.SetResource(theme.FolderIcon())
@@ -149,29 +138,37 @@ func (r *row) set(id widget.ListItemID, e files.Entry, selected, above, below bo
 	r.modified.SetText(e.Modified.Local().Format(dateFormat))
 }
 
-// layoutBackground sizes the background for a row of size size: down over
-// the gap to the row below, if it joins it. A List puts the padding between
-// its rows.
-func (r *row) layoutBackground(size fyne.Size) {
-	if r.joinBelow {
-		size.Height += r.Theme().Size(theme.SizeNamePadding)
-	}
-	r.background.Resize(size)
+// rowsTheme is the theme without padding, for the List of rows: the List
+// leaves its padding between rows, where a click reached no row. Each row
+// has the padding inside it instead, so the rows are spaced as before but
+// touch, as in Finder. Under it, theme.Padding() is 0, so the rows use
+// padding().
+type rowsTheme struct {
+	fyne.Theme
 }
 
-// rowRenderer draws a row's background, which may reach beyond the row, under
-// its content.
+func (t rowsTheme) Size(n fyne.ThemeSizeName) float32 {
+	if n == theme.SizeNamePadding {
+		return 0
+	}
+	return t.Theme.Size(n)
+}
+
+// rowRenderer draws a row's background under its content, which has half the
+// padding above and below it.
 type rowRenderer struct {
 	r *row
 }
 
 func (rr *rowRenderer) Layout(size fyne.Size) {
-	rr.r.content.Resize(size)
-	rr.r.layoutBackground(size)
+	pad := padding()
+	rr.r.content.Resize(fyne.NewSize(size.Width, size.Height-pad))
+	rr.r.content.Move(fyne.NewPos(0, pad/2))
+	rr.r.background.Resize(size)
 }
 
 func (rr *rowRenderer) MinSize() fyne.Size {
-	return rr.r.content.MinSize()
+	return rr.r.content.MinSize().AddWidthHeight(0, padding())
 }
 
 func (rr *rowRenderer) Objects() []fyne.CanvasObject {
@@ -200,6 +197,15 @@ func (r *row) Tapped(*fyne.PointEvent) {
 	}
 	r.lastTapped = now
 }
+
+// MouseIn, MouseMoved and MouseOut take the pointer's hovering from the
+// List's item around the row, since Fyne tells only the innermost object that
+// handles it, so rows show no hover highlight, as in Finder.
+func (r *row) MouseIn(*desktop.MouseEvent) {}
+
+func (r *row) MouseMoved(*desktop.MouseEvent) {}
+
+func (r *row) MouseOut() {}
 
 // TappedSecondary is a right-click, or a Control-click on macOS, which Fyne
 // reports as one.
