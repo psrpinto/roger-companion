@@ -1108,3 +1108,91 @@ func TestDragScrolled(t *testing.T) {
 		t.Errorf("Folder 38/Kick.wav = %q", got)
 	}
 }
+
+// menuLabels checks that a menu shows, and returns the labels of menu, what
+// it should show, and whether each is enabled, as "Label" or "(Label)".
+func (h *harness) menuLabels(menu *fyne.Menu) []string {
+	h.t.Helper()
+	if find(h.w.Canvas().Overlays().Top(), func(*widget.PopUpMenu) bool { return true }) == nil {
+		h.t.Fatal("no menu shown")
+	}
+	var labels []string
+	for _, item := range menu.Items {
+		switch {
+		case item.IsSeparator:
+			labels = append(labels, "—")
+		case item.Disabled:
+			labels = append(labels, "("+item.Label+")")
+		default:
+			labels = append(labels, item.Label)
+		}
+	}
+	return labels
+}
+
+// TestMenu checks that a right-click on an item selects it, unless it's
+// selected already, and offers what can be done with the items selected, and
+// that one where there's no item clears the selection and offers what can be
+// done in the folder.
+func TestMenu(t *testing.T) {
+	h := newHarness(t)
+	write(t, h.remote, "Kick.wav", "kick")
+	write(t, h.remote, "Snare.wav", "snare")
+	write(t, h.remote, "Project/Kit.xpj", "kit")
+	h.show()
+	p := h.v.remote
+	rowOf := func(name string) *row {
+		t.Helper()
+		i := slices.Index(names(p), name)
+		r := find(p.list, func(r *row) bool { return r.id == i && r.Visible() })
+		if r == nil {
+			t.Fatalf("no row of %s shown", name)
+		}
+		return r
+	}
+	dismiss := func() {
+		if top := h.w.Canvas().Overlays().Top(); top != nil {
+			h.w.Canvas().Overlays().Remove(top)
+		}
+	}
+
+	selectName(t, p, "Kick.wav")
+	test.TapSecondary(rowOf("Project"))
+	if got := p.selectedNames(); !slices.Equal(got, []string{"Project"}) {
+		t.Errorf("a right-click on Project selected %v", got)
+	}
+	want := []string{lang.L("Open"), lang.L("Copy to this device"), lang.L("Rename"), lang.L("Delete")}
+	if got := h.menuLabels(p.itemMenu()); !slices.Equal(got, want) {
+		t.Errorf("menu of a folder %v, want %v", got, want)
+	}
+	dismiss()
+
+	// On an item already selected, it keeps the selection; Rename needs one.
+	p.choose(slices.Index(names(p), "Snare.wav"), fyne.KeyModifierShortcutDefault)
+	test.TapSecondary(rowOf("Snare.wav"))
+	if got := p.selectedNames(); !slices.Equal(got, []string{"Project", "Snare.wav"}) {
+		t.Errorf("a right-click on a selected item left %v selected", got)
+	}
+	m := p.itemMenu()
+	want = []string{lang.L("Copy to this device"), "(" + lang.L("Rename") + ")", lang.L("Delete")}
+	if got := h.menuLabels(m); !slices.Equal(got, want) {
+		t.Errorf("menu of two items %v, want %v", got, want)
+	}
+	// Its items do what the buttons do.
+	dismiss()
+	m.Items[len(m.Items)-1].Action()
+	question := lang.L("Delete {{.Count}} items?", map[string]any{"Count": 2})
+	if find(h.w.Canvas().Overlays().Top(), func(l *widget.Label) bool { return l.Text == question }) == nil {
+		t.Errorf("Delete in the menu didn't ask %q", question)
+	}
+	dismiss()
+
+	test.TapSecondary(p.list)
+	if len(p.selected) != 0 {
+		t.Errorf("a right-click on the list left %v selected", p.selectedNames())
+	}
+	want = []string{lang.L("New folder"), lang.L("Refresh")}
+	if got := h.menuLabels(p.folderMenu()); !slices.Equal(got, want) {
+		t.Errorf("menu of the folder %v, want %v", got, want)
+	}
+}

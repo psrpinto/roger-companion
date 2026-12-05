@@ -80,10 +80,12 @@ type row struct {
 	icon                 *widget.Icon
 	name, size, modified *widget.Label
 	// id is the item shown. choose selects it, with the modifier keys held
-	// down, and open opens it. drag, if set, drags it, and dragEnd drops it.
+	// down, and open opens it. menu, if set, shows its actions at a
+	// position in the canvas. drag, if set, drags it, and dragEnd drops it.
 	id         widget.ListItemID
 	choose     func(widget.ListItemID, fyne.KeyModifier)
 	open       func(widget.ListItemID)
+	menu       func(widget.ListItemID, fyne.Position)
 	drag       func(widget.ListItemID, *fyne.DragEvent)
 	dragEnd    func()
 	lastTapped time.Time
@@ -197,6 +199,16 @@ func (r *row) Tapped(*fyne.PointEvent) {
 		now = time.Time{}
 	}
 	r.lastTapped = now
+}
+
+// TappedSecondary is a right-click, or a Control-click on macOS, which Fyne
+// reports as one.
+func (r *row) TappedSecondary(e *fyne.PointEvent) {
+	// A tap after it doesn't open the item.
+	r.lastTapped = time.Time{}
+	if r.menu != nil {
+		r.menu(r.id, e.AbsolutePosition)
+	}
 }
 
 func (r *row) Dragged(e *fyne.DragEvent) {

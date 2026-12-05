@@ -96,6 +96,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 		func() fyne.CanvasObject {
 			r := newRow(p.tapped, p.open)
 			r.drag, r.dragEnd = p.dragged, p.dragEnded
+			r.menu = p.showItemMenu
 			return r
 		},
 		func(id widget.ListItemID, o fyne.CanvasObject) {
@@ -105,7 +106,7 @@ func newPane(f files.FS, title, where, copyLabel string, left bool, places func(
 			p.rows[r] = true
 			r.set(id, p.entries[id], p.selected[id], p.selected[id-1], p.selected[id+1])
 		},
-		p.openSelected, p.selectAll)
+		p.openSelected, p.selectAll, p.showFolderMenu)
 	// The List draws its separators over its rows, so they would cross the
 	// block that rows selected together make. Finder's and Explorer's lists
 	// have none either.
@@ -377,9 +378,7 @@ var keyModifiers = func() fyne.KeyModifier {
 // choose does, and gives the list the focus, as a List's own items do, so
 // the keyboard reaches it.
 func (p *pane) tapped(id widget.ListItemID, mods fyne.KeyModifier) {
-	if c := fyne.CurrentApp().Driver().CanvasForObject(p.list); c != nil {
-		c.Focus(p.list)
-	}
+	p.focusList()
 	p.list.Highlight(id)
 	p.choose(id, mods)
 }
@@ -682,15 +681,17 @@ func (p *pane) change(act func() (failed string, err error), selectNames ...stri
 	}()
 }
 
-// fileList is a list that opens the item selected on Return or Enter, and
-// selects every item on Select All (⌘A on macOS, Ctrl+A elsewhere).
+// fileList is a list that opens the item selected on Return or Enter, selects
+// every item on Select All (⌘A on macOS, Ctrl+A elsewhere), and calls onMenu
+// with where it was right-clicked where there's no item.
 type fileList struct {
 	widget.List
 	onEnter, onSelectAll func()
+	onMenu               func(at fyne.Position)
 }
 
-func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func()) *fileList {
-	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll}
+func newFileList(length func() int, create func() fyne.CanvasObject, update func(widget.ListItemID, fyne.CanvasObject), onEnter, onSelectAll func(), onMenu func(fyne.Position)) *fileList {
+	l := &fileList{onEnter: onEnter, onSelectAll: onSelectAll, onMenu: onMenu}
 	l.Length, l.CreateItem, l.UpdateItem = length, create, update
 	l.ExtendBaseWidget(l)
 	return l
@@ -712,6 +713,12 @@ func (l *fileList) TypedKey(e *fyne.KeyEvent) {
 	default:
 		l.List.TypedKey(e)
 	}
+}
+
+// TappedSecondary is a right-click (or Control-click on macOS) on the list
+// where there's no item: the items take their own.
+func (l *fileList) TappedSecondary(e *fyne.PointEvent) {
+	l.onMenu(e.AbsolutePosition)
 }
 
 func (l *fileList) TypedShortcut(s fyne.Shortcut) {
